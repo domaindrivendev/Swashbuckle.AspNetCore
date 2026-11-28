@@ -552,6 +552,22 @@ public static class ToolTests
         Assert.Contains("does_not_exist.dll", result.StandardError, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(1, new string[0])]
+    [InlineData(1, new[] { "--help" })]
+    [InlineData(1, new[] { "tofile", "Basic.dll" })]
+    [InlineData(1, new[] { "tofile", "--unknown" })]
+    [InlineData(1, new[] { "list" })]
+    [InlineData(1, new[] { "list", "--unknown" })]
+    [InlineData(2, new[] { "verify", "--unknown" })]
+    [InlineData(2, new[] { "_verify", "Basic.dll", "v1" })]
+    public static async Task Returns_Expected_Exit_Code_For_Invalid_Arguments(int expectedExitCode, string[] args)
+    {
+        var result = await RunCliProcessAsync(args);
+
+        Assert.Equal(expectedExitCode, result.ExitCode);
+    }
+
     private static async Task<(int ExitCode, string StandardOutput, string StandardError)> RunCliProcessAsync(params string[] args)
     {
         using var process = new Process

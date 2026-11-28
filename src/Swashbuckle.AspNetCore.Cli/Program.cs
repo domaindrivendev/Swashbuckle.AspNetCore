@@ -81,7 +81,7 @@ internal class Program
             c.Option("--input", "relative path to the Swagger file to verify", isRequired: true);
 
             c.OnRun((namedArgs) => ExecuteWithErrorHandlingAsync(() => RunSubProcess(args, namedArgs), errorExitCode: 2));
-        });
+        }, usageErrorExitCode: 2);
 
         // > dotnet swagger _verify ... (* should only be invoked via "dotnet exec")
         runner.SubCommand("_verify", "", c =>
@@ -117,7 +117,7 @@ internal class Program
                 Console.WriteLine($"Swagger JSON/YAML verified against {inputPath}");
                 return 0;
             }, errorExitCode: 2));
-        });
+        }, usageErrorExitCode: 2);
 
         // > dotnet swagger list
         runner.SubCommand("list", "retrieves the list of Swagger document names from a startup assembly", c =>
