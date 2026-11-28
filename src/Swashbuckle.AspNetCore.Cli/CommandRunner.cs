@@ -1,12 +1,13 @@
 ﻿namespace Swashbuckle.AspNetCore.Cli;
 
-internal class CommandRunner(string commandName, string commandDescription, TextWriter output)
+internal class CommandRunner(string commandName, string commandDescription, TextWriter output, int usageErrorExitCode = 1)
 {
     private readonly Dictionary<string, string> _argumentDescriptors = [];
     private readonly Dictionary<string, OptionDescriptor> _optionDescriptors = [];
     private Func<IDictionary<string, string>, Task<int>> _runFunc = (_) => Task.FromResult(1);
     private readonly List<CommandRunner> _subRunners = [];
     private readonly TextWriter _output = output;
+    private readonly int _usageErrorExitCode = usageErrorExitCode;
 
     public string CommandName { get; private set; } = commandName;
 
@@ -32,9 +33,9 @@ internal class CommandRunner(string commandName, string commandDescription, Text
         _runFunc = runFunc;
     }
 
-    public void SubCommand(string name, string description, Action<CommandRunner> configAction)
+    public void SubCommand(string name, string description, Action<CommandRunner> configAction, int usageErrorExitCode = 1)
     {
-        var runner = new CommandRunner($"{CommandName} {name}", description, _output);
+        var runner = new CommandRunner($"{CommandName} {name}", description, _output, usageErrorExitCode);
         configAction(runner);
         _subRunners.Add(runner);
     }
@@ -50,7 +51,7 @@ internal class CommandRunner(string commandName, string commandDescription, Text
         if (_subRunners.Count != 0 || !TryParseArgs(args, out IDictionary<string, string> namedArgs))
         {
             PrintUsage();
-            return 2;
+            return _usageErrorExitCode;
         }
 
         return await _runFunc(namedArgs);
