@@ -1222,6 +1222,59 @@ public partial class VerifyTests
         await Verify(document);
     }
 
+    [Fact]
+    public async Task ActionHavingNamedFromFormParameters()
+    {
+        var parameters = typeof(FakeController)
+            .GetMethod(nameof(FakeController.ActionHavingNamedFromFormParameters))
+            .GetParameters();
+
+        var descriptors = parameters
+            .Select((parameter) => new ControllerParameterDescriptor
+            {
+                Name = parameter.Name,
+                ParameterType = parameter.ParameterType,
+                ParameterInfo = parameter,
+                BindingInfo = BindingInfo.GetBindingInfo(parameter.GetCustomAttributes()),
+            })
+            .ToArray();
+
+        var apiDescription = ApiDescriptionFactory.Create<FakeController>(
+            c => nameof(c.ActionHavingNamedFromFormParameters),
+            groupName: "v1",
+            httpMethod: "POST",
+            relativePath: "resource");
+
+        apiDescription.ParameterDescriptions.Add(new ApiParameterDescription
+        {
+            Name = "Id",
+            Source = BindingSource.Form,
+            Type = typeof(int),
+            ModelMetadata = ModelMetadataFactory.CreateForParameter(parameters[0]),
+            ParameterDescriptor = descriptors[0],
+        });
+
+        foreach (var propertyName in new[] { nameof(FakeController.FormItem.Id), nameof(FakeController.FormItem.Name) })
+        {
+            var modelMetadata = ModelMetadataFactory.CreateForProperty(typeof(FakeController.FormItem), propertyName);
+
+            apiDescription.ParameterDescriptions.Add(new ApiParameterDescription
+            {
+                Name = propertyName,
+                Source = BindingSource.Form,
+                Type = modelMetadata.ModelType,
+                ModelMetadata = modelMetadata,
+                ParameterDescriptor = descriptors[1],
+            });
+        }
+
+        var subject = Subject(apiDescriptions: [apiDescription]);
+
+        var document = subject.GetSwagger("v1");
+
+        await Verify(document);
+    }
+
     [Theory]
     [InlineData(typeof(TypeWithValidationAttributes))]
     [InlineData(typeof(TypeWithValidationAttributesViaMetadataType))]
