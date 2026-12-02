@@ -158,6 +158,9 @@ public class FakeController
     public void ActionHavingFromFormObjectWithoutName([FromForm] FormItem item)
     { }
 
+    public void ActionHavingFromFormObjectWithEmptyName([FromForm(Name = "")] FormItem item)
+    { }
+
     public void ActionHavingFromFormObjectWithBindPrefix([FromForm, Bind(Prefix = "Pre")] FormItem item)
     { }
 

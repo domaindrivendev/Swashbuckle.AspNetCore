@@ -2917,11 +2917,14 @@ public class SwaggerGeneratorTests
     }
 #endif
 
-    [Fact]
-    public void GetSwagger_DoesNotPrefixFormPropertiesOfComplexType_WithoutFromFormName()
+    [Theory]
+    [InlineData(nameof(FakeController.ActionHavingFromFormObjectWithoutName))]
+    [InlineData(nameof(FakeController.ActionHavingFromFormObjectWithEmptyName))]
+    public void GetSwagger_DoesNotPrefixFormPropertiesOfComplexType_WithoutFromFormName(string actionName)
     {
+        // With an empty name, MVC binds the properties without a prefix too
         var parameters = typeof(FakeController)
-            .GetMethod(nameof(FakeController.ActionHavingFromFormObjectWithoutName))
+            .GetMethod(actionName)
             .GetParameters();
 
         var item = FromFormParameterDescriptor(parameters[0]);
@@ -2930,7 +2933,7 @@ public class SwaggerGeneratorTests
             apiDescriptions:
             [
                 FromFormApiDescription(
-                    nameof(FakeController.ActionHavingFromFormObjectWithoutName),
+                    actionName,
                     FromFormProperty(item, nameof(FakeController.FormItem.Id)),
                     FromFormProperty(item, nameof(FakeController.FormItem.Name)))
             ]
@@ -2974,6 +2977,32 @@ public class SwaggerGeneratorTests
         var mediaType = operation.RequestBody.Content["multipart/form-data"];
         Assert.Equal(["Bound.Id", "Bound.Name"], mediaType.Schema.Properties.Keys);
         Assert.Equal(["Bound.Id", "Bound.Name"], mediaType.Encoding.Keys);
+    }
+
+    [Fact]
+    public void GetSwagger_DoesNotPrefixFormParameter_WithoutModelMetadata()
+    {
+        // Without metadata a property can't be told apart from the parameter itself, so the name is kept
+        var parameters = typeof(FakeController)
+            .GetMethod(nameof(FakeController.ActionHavingNamedFromFormObject))
+            .GetParameters();
+
+        var child = FromFormParameterDescriptor(parameters[0]);
+
+        var subject = Subject(
+            apiDescriptions:
+            [
+                FromFormApiDescription(
+                    nameof(FakeController.ActionHavingNamedFromFormObject),
+                    new ApiParameterDescription { Name = "Child", Source = BindingSource.Form, ParameterDescriptor = child })
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        var mediaType = operation.RequestBody.Content["multipart/form-data"];
+        Assert.Equal(["Child"], mediaType.Schema.Properties.Keys);
     }
 
     [Fact]
