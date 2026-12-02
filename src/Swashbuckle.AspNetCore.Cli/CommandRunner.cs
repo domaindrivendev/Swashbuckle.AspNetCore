@@ -1,31 +1,32 @@
 ﻿namespace Swashbuckle.AspNetCore.Cli;
 
-internal class CommandRunner(string commandName, string commandDescription, TextWriter output, int usageErrorExitCode = 1)
+internal class CommandRunner(string commandName, string commandDescription, TextWriter output)
 {
     private readonly Dictionary<string, string> _argumentDescriptors = [];
     private readonly Dictionary<string, OptionDescriptor> _optionDescriptors = [];
     private Func<IDictionary<string, string>, Task<int>> _runFunc = (_) => Task.FromResult(1);
     private readonly List<CommandRunner> _subRunners = [];
     private readonly TextWriter _output = output;
-    private readonly int _usageErrorExitCode = usageErrorExitCode;
 
     public string CommandName { get; private set; } = commandName;
 
     public string CommandDescription { get; private set; } = commandDescription;
+
+    public int UsageErrorExitCode { get; set; } = 1;
 
     public void Argument(string name, string description)
     {
         _argumentDescriptors.Add(name, description);
     }
 
-    public void Option(string name, string description, bool isFlag = false, bool isRequired = false)
+    public void Option(string name, string description, bool isFlag = false)
     {
-        if (!name.StartsWith("--"))
-        {
-            throw new ArgumentException("name of option must begin with --");
-        }
+        AddOption(name, new OptionDescriptor { Description = description, IsFlag = isFlag });
+    }
 
-        _optionDescriptors.Add(name, new OptionDescriptor { Description = description, IsFlag = isFlag, IsRequired = isRequired });
+    public void RequiredOption(string name, string description)
+    {
+        AddOption(name, new OptionDescriptor { Description = description, IsRequired = true });
     }
 
     public void OnRun(Func<IDictionary<string, string>, Task<int>> runFunc)
@@ -33,9 +34,9 @@ internal class CommandRunner(string commandName, string commandDescription, Text
         _runFunc = runFunc;
     }
 
-    public void SubCommand(string name, string description, Action<CommandRunner> configAction, int usageErrorExitCode = 1)
+    public void SubCommand(string name, string description, Action<CommandRunner> configAction)
     {
-        var runner = new CommandRunner($"{CommandName} {name}", description, _output, usageErrorExitCode);
+        var runner = new CommandRunner($"{CommandName} {name}", description, _output);
         configAction(runner);
         _subRunners.Add(runner);
     }
@@ -51,10 +52,20 @@ internal class CommandRunner(string commandName, string commandDescription, Text
         if (_subRunners.Count != 0 || !TryParseArgs(args, out IDictionary<string, string> namedArgs))
         {
             PrintUsage();
-            return _usageErrorExitCode;
+            return UsageErrorExitCode;
         }
 
         return await _runFunc(namedArgs);
+    }
+
+    private void AddOption(string name, OptionDescriptor descriptor)
+    {
+        if (!name.StartsWith("--"))
+        {
+            throw new ArgumentException("name of option must begin with --");
+        }
+
+        _optionDescriptors.Add(name, descriptor);
     }
 
     private bool TryParseArgs(IEnumerable<string> args, out IDictionary<string, string> namedArgs)
@@ -81,9 +92,9 @@ internal class CommandRunner(string commandName, string commandDescription, Text
             namedArgs.Add(name, (!optionDescriptor.IsFlag ? argsQueue.Dequeue() : null));
         }
 
-        foreach (var (name, optionDescriptor) in _optionDescriptors)
+        foreach (var entry in _optionDescriptors)
         {
-            if (optionDescriptor.IsRequired && !namedArgs.ContainsKey(name))
+            if (entry.Value.IsRequired && !namedArgs.ContainsKey(entry.Key))
             {
                 return false;
             }
@@ -126,7 +137,7 @@ internal class CommandRunner(string commandName, string commandDescription, Text
             // Usage for this command
             var requiredOptions = _optionDescriptors
                 .Where(entry => entry.Value.IsRequired)
-                .Select(entry => entry.Value.IsFlag ? entry.Key : $"{entry.Key} <value>");
+                .Select(entry => $"{entry.Key} <value>");
             var hasOptionalOptions = _optionDescriptors.Any(entry => !entry.Value.IsRequired);
             var optionsParts = requiredOptions.Concat(hasOptionalOptions ? ["[options]"] : []);
             var argParts = _argumentDescriptors.Keys.Select(name => $"[{name}]");
