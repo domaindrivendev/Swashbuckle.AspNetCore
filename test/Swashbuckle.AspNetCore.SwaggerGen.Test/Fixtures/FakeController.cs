@@ -158,6 +158,29 @@ public class FakeController
     public void ActionHavingFromFormObjectWithoutName([FromForm] FormItem item)
     { }
 
+    public void ActionHavingFromFormObjectWithBindPrefix([FromForm, Bind(Prefix = "Pre")] FormItem item)
+    { }
+
+    public class FormOrder
+    {
+        public int Id { get; set; }
+
+        public FormItem Item { get; set; }
+    }
+
+    public void ActionHavingNamedFromFormObjectWithNestedObject([FromForm(Name = "Order")] FormOrder order)
+    { }
+
+    public class FormUpload
+    {
+        public string Title { get; set; }
+
+        public IFormFile File { get; set; }
+    }
+
+    public void ActionHavingNamedFromFormObjectWithFormFile([FromForm(Name = "Doc")] FormUpload upload)
+    { }
+
     [FromForm(Name = "Bound")]
     public FormItem BoundFormItem { get; set; }
 

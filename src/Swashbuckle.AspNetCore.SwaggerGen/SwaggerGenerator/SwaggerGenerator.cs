@@ -951,11 +951,14 @@ public class SwaggerGenerator(
                 {
                     var name = formParameter.Name;
 
+#if !NET12_0_OR_GREATER
+                    // Before ASP.NET Core 12, ApiExplorer leaves the parameter's name out of the names of its properties (dotnet/aspnetcore#68344)
                     if (formParameter.ParameterDescriptor is ControllerParameterDescriptor { BindingInfo.BinderModelName: { Length: > 0 } prefix } &&
                         formParameter.ModelMetadata?.MetadataKind == ModelMetadataKind.Property)
                     {
                         name = $"{prefix}.{name}";
                     }
+#endif
 
                     if (_options.DescribeAllParametersInCamelCase)
                     {

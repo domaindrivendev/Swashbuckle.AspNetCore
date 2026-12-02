@@ -1222,6 +1222,8 @@ public partial class VerifyTests
         await Verify(document);
     }
 
+#if !NET12_0_OR_GREATER
+    // From ASP.NET Core 12, ApiExplorer adds the parameter's name to the names of its properties itself
     [Fact]
     public async Task ActionHavingNamedFromFormParameters()
     {
@@ -1274,6 +1276,7 @@ public partial class VerifyTests
 
         await Verify(document);
     }
+#endif
 
     [Theory]
     [InlineData(typeof(TypeWithValidationAttributes))]
