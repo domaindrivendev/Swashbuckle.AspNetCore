@@ -115,9 +115,10 @@ public static class CommandRunnerTests
         subject.SubCommand("verify", "verify command", c =>
         {
             c.Argument("target", "target argument");
-            c.Option("--input", "input file path", isRequired: true);
+            c.RequiredOption("--input", "input file path");
             c.Option("--yaml", "yaml output", isFlag: true);
-        }, usageErrorExitCode: 2);
+            c.UsageErrorExitCode = 2;
+        });
 
         var exitCode = await subject.RunAsync(["verify", "app.dll"]);
 
@@ -140,9 +141,19 @@ public static class CommandRunnerTests
         subject.SubCommand("verify", "custom usage exit code", c =>
         {
             c.Argument("target", "target argument");
-        }, usageErrorExitCode: 2);
+            c.UsageErrorExitCode = 2;
+        });
 
         Assert.Equal(1, await subject.RunAsync(["tofile"]));
         Assert.Equal(2, await subject.RunAsync(["verify"]));
+    }
+
+    [Fact]
+    public static void Option_ThrowsArgumentException_WhenNameDoesNotStartWithDoubleDash()
+    {
+        var subject = new CommandRunner("test", "a test", new StringWriter());
+
+        Assert.Throws<ArgumentException>(() => subject.Option("input", "invalid option"));
+        Assert.Throws<ArgumentException>(() => subject.RequiredOption("input", "invalid required option"));
     }
 }

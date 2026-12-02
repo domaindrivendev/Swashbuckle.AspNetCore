@@ -568,35 +568,45 @@ public static class ToolTests
         Assert.Equal(expectedExitCode, result.ExitCode);
     }
 
-    private static async Task<(int ExitCode, string StandardOutput, string StandardError)> RunCliProcessAsync(params string[] args)
+    private static async Task<CliProcessResult> RunCliProcessAsync(params string[] args)
     {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        string[] processArgs = ["exec", typeof(Program).Assembly.Location, .. args];
+
+#if NET11_0_OR_GREATER
+        var output = await Process.RunAndCaptureTextAsync("dotnet", processArgs, cts.Token);
+
+        return new CliProcessResult
+        {
+            ExitCode = output.ExitStatus.ExitCode,
+            StandardOutput = output.StandardOutput,
+            StandardError = output.StandardError,
+        };
+#else
         using var process = new Process
         {
-            StartInfo = new ProcessStartInfo
+            StartInfo = new ProcessStartInfo("dotnet", processArgs)
             {
-                FileName = "dotnet",
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
             }
         };
 
-        process.StartInfo.ArgumentList.Add("exec");
-        process.StartInfo.ArgumentList.Add(typeof(Program).Assembly.Location);
-        foreach (var arg in args)
-        {
-            process.StartInfo.ArgumentList.Add(arg);
-        }
-
         Assert.True(process.Start());
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var stdoutTask = process.StandardOutput.ReadToEndAsync(cts.Token);
         var stderrTask = process.StandardError.ReadToEndAsync(cts.Token);
 
         await process.WaitForExitAsync(cts.Token);
 
-        return (process.ExitCode, await stdoutTask, await stderrTask);
+        return new CliProcessResult
+        {
+            ExitCode = process.ExitCode,
+            StandardOutput = await stdoutTask,
+            StandardError = await stderrTask,
+        };
+#endif
     }
 
     private static async Task<string> RunToStringCommandAsync(Func<string, string[]> setup, string subOutputPath = default)

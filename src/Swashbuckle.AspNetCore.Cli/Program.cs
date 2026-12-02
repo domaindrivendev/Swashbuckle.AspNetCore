@@ -78,16 +78,18 @@ internal class Program
         runner.SubCommand("verify", "verifies that the Swagger output from a startup assembly matches an existing file", c =>
         {
             ConfigureSwaggerOptions(c);
-            c.Option("--input", "relative path to the Swagger file to verify", isRequired: true);
+            c.RequiredOption("--input", "relative path to the Swagger file to verify");
+            c.UsageErrorExitCode = 2;
 
             c.OnRun((namedArgs) => ExecuteWithErrorHandlingAsync(() => RunSubProcess(args, namedArgs), errorExitCode: 2));
-        }, usageErrorExitCode: 2);
+        });
 
         // > dotnet swagger _verify ... (* should only be invoked via "dotnet exec")
         runner.SubCommand("_verify", "", c =>
         {
             ConfigureSwaggerOptions(c, isInternal: true);
-            c.Option("--input", "", isRequired: true);
+            c.RequiredOption("--input", "");
+            c.UsageErrorExitCode = 2;
 
             c.OnRun((namedArgs) => ExecuteWithErrorHandlingAsync(async () =>
             {
@@ -117,7 +119,7 @@ internal class Program
                 Console.WriteLine($"Swagger JSON/YAML verified against {inputPath}");
                 return 0;
             }, errorExitCode: 2));
-        }, usageErrorExitCode: 2);
+        });
 
         // > dotnet swagger list
         runner.SubCommand("list", "retrieves the list of Swagger document names from a startup assembly", c =>
@@ -225,14 +227,19 @@ internal class Program
         return string.Join(" ", commandParts);
     }
 
-    private static Task<int> RunSubProcess(string[] args, IDictionary<string, string> namedArgs)
+    private static async Task<int> RunSubProcess(string[] args, IDictionary<string, string> namedArgs)
     {
         var subProcessArguments = PrepareCommandLine(args, namedArgs);
 
+#if NET11_0_OR_GREATER
+        var status = await Process.RunAsync("dotnet", subProcessArguments);
+        return status.ExitCode;
+#else
         using var child = Process.Start("dotnet", subProcessArguments);
 
-        child.WaitForExit();
-        return Task.FromResult(child.ExitCode);
+        await child.WaitForExitAsync();
+        return child.ExitCode;
+#endif
     }
 
     private static async Task<int> ExecuteWithErrorHandlingAsync(Func<Task<int>> action, int errorExitCode = 1)
