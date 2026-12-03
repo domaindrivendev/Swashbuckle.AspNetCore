@@ -991,6 +991,28 @@ public class JsonSerializerSchemaGeneratorTests
         Assert.DoesNotContain("ObsoleteProperty", schema.Properties.Keys);
     }
 
+    [Theory]
+    [MemberData(nameof(AnonymousArrayTypes))]
+    public void GenerateSchema_UsesValidSchemaIds_ForArraysOfAnonymousTypesOfAnyRank(Type type)
+    {
+        var subject = Subject();
+        var schemaRepository = new SchemaRepository();
+
+        var schema = subject.GenerateSchema(type, schemaRepository);
+
+        Assert.NotNull(schema.Items);
+        Assert.All(schemaRepository.Schemas.Keys, id => Assert.Matches("^[a-zA-Z0-9.\\-_]+$", id));
+        Assert.Matches("^[a-zA-Z0-9.\\-_]+$", new SchemaGeneratorOptions().SchemaIdSelector(type));
+    }
+
+    public static TheoryData<Type> AnonymousArrayTypes() =>
+    [
+        new[] { new { Hello = "World" } }.GetType(),
+        new[,] { { new { Hello = "World" } } }.GetType(),
+        new[,,] { { { new { Hello = "World" } } } }.GetType(),
+        new[] { new[] { new { Hello = "World" } } }.GetType(),
+    ];
+
     [Fact]
     public void GenerateSchema_UsesValidSchemaIds_ForAnonymousTypes()
     {
