@@ -1005,6 +1005,22 @@ public class JsonSerializerSchemaGeneratorTests
         Assert.Matches("^[a-zA-Z0-9.\\-_]+$", new SchemaGeneratorOptions().SchemaIdSelector(type));
     }
 
+    [Fact]
+    public void SchemaIdSelector_ReturnsDistinctIds_ForAnonymousArraysOfDifferentRank()
+    {
+        var options = new SchemaGeneratorOptions();
+        var element = new { Hello = "World" };
+
+        var ids = new[]
+        {
+            options.SchemaIdSelector(new[] { element }.GetType()),
+            options.SchemaIdSelector(new[,] { { element } }.GetType()),
+            options.SchemaIdSelector(new[,,] { { { element } } }.GetType()),
+        };
+
+        Assert.Equal(ids.Length, ids.Distinct().Count());
+    }
+
     public static TheoryData<Type> AnonymousArrayTypes() =>
     [
         new[] { new { Hello = "World" } }.GetType(),

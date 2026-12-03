@@ -58,7 +58,8 @@ public class SchemaGeneratorOptions
         if (modelType.IsArray && IsCompilerGenerated(modelType.GetElementType()))
         {
             // Build the ID from the element type, as its name contains characters that are not valid in a schema ID.
-            return DefaultSchemaIdSelector(modelType.GetElementType()) + "Array";
+            var rank = modelType.GetArrayRank();
+            return DefaultSchemaIdSelector(modelType.GetElementType()) + (rank == 1 ? "Array" : $"Array{rank}D");
         }
 
         if (!modelType.IsConstructedGenericType)
