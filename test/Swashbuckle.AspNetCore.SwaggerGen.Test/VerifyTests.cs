@@ -1222,8 +1222,6 @@ public partial class VerifyTests
         await Verify(document);
     }
 
-#if !NET12_0_OR_GREATER
-    // From ASP.NET Core 12, ApiExplorer adds the parameter's name to the names of its properties itself
     [Fact]
     public async Task ActionHavingNamedFromFormParameters()
     {
@@ -1259,10 +1257,16 @@ public partial class VerifyTests
         foreach (var propertyName in new[] { nameof(FakeController.FormItem.Id), nameof(FakeController.FormItem.Name) })
         {
             var modelMetadata = ModelMetadataFactory.CreateForProperty(typeof(FakeController.FormItem), propertyName);
+            var name = propertyName;
+
+#if NET12_0_OR_GREATER
+            // From ASP.NET Core 12, ApiExplorer adds the parameter's name itself (dotnet/aspnetcore#68344)
+            name = $"{descriptors[1].BindingInfo.BinderModelName}.{name}";
+#endif
 
             apiDescription.ParameterDescriptions.Add(new ApiParameterDescription
             {
-                Name = propertyName,
+                Name = name,
                 Source = BindingSource.Form,
                 Type = modelMetadata.ModelType,
                 ModelMetadata = modelMetadata,
@@ -1276,7 +1280,6 @@ public partial class VerifyTests
 
         await Verify(document);
     }
-#endif
 
     [Theory]
     [InlineData(typeof(TypeWithValidationAttributes))]

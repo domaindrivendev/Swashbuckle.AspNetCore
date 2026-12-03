@@ -2758,8 +2758,6 @@ public class SwaggerGeneratorTests
         Assert.Equal(ParameterStyle.Form, mediaType.Encoding[nameof(TypeWithArrayProperty.ArrayProperty)].Style);
     }
 
-#if !NET12_0_OR_GREATER
-    // From ASP.NET Core 12, ApiExplorer adds the parameter's name to the names of its properties itself
     [Fact]
     public void GetSwagger_PrefixesFormPropertiesOfComplexType_WithFromFormName()
     {
@@ -2915,7 +2913,6 @@ public class SwaggerGeneratorTests
         Assert.Equal("binary", mediaType.Schema.Properties["Doc.File"].Format);
         Assert.Equal(["Doc.Title", "Doc.File"], mediaType.Encoding.Keys);
     }
-#endif
 
     [Theory]
     [InlineData(nameof(FakeController.ActionHavingFromFormObjectWithoutName))]
@@ -3471,7 +3468,6 @@ public class SwaggerGeneratorTests
 
     // These match the descriptions ApiExplorer creates for a [FromForm] action parameter of a simple type,
     // and for each property of one of a complex type, which has the action parameter as its descriptor.
-    // Before ASP.NET Core 12, a property's name doesn't include the parameter's name.
     private static ApiParameterDescription FromFormParameter(ParameterInfo parameter)
     {
         var descriptor = FromFormParameterDescriptor(parameter);
@@ -3495,9 +3491,19 @@ public class SwaggerGeneratorTests
     {
         var modelMetadata = ModelMetadataFactory.CreateForProperty(containerType ?? typeof(FakeController.FormItem), propertyName);
 
+        name ??= propertyName;
+
+#if NET12_0_OR_GREATER
+        // From ASP.NET Core 12, ApiExplorer adds the parameter's name itself (dotnet/aspnetcore#68344)
+        if (descriptor is ControllerParameterDescriptor { BindingInfo.BinderModelName: { Length: > 0 } prefix })
+        {
+            name = $"{prefix}.{name}";
+        }
+#endif
+
         return new()
         {
-            Name = name ?? propertyName,
+            Name = name,
             Source = source ?? BindingSource.Form,
             Type = modelMetadata.ModelType,
             ModelMetadata = modelMetadata,
