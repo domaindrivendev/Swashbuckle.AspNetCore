@@ -55,7 +55,8 @@ internal class Program
 
             c.OnRun((namedArgs) => ExecuteWithErrorHandlingAsync(async () =>
             {
-                SetupAndRetrieveSwaggerProviderAndOptions(namedArgs, out var asyncSwaggerProvider, out var swaggerProvider, out var swaggerOptions);
+                SetupAndRetrieveSwaggerProviderAndOptions(namedArgs, out var serviceProvider, out var asyncSwaggerProvider, out var swaggerProvider, out var swaggerOptions);
+                await using var serviceProviderLifetime = new ServiceProviderLifetime(serviceProvider);
                 var swaggerDocumentSerializer = swaggerOptions?.Value?.CustomDocumentSerializer;
 
                 var host = namedArgs.TryGetValue("--host", out var arg) ? arg : null;
@@ -136,9 +137,10 @@ internal class Program
         {
             c.Argument("startupassembly", "");
             c.Option("--output", "");
-            c.OnRun((namedArgs) => ExecuteWithErrorHandlingAsync(() =>
+            c.OnRun((namedArgs) => ExecuteWithErrorHandlingAsync(async () =>
             {
-                SetupAndRetrieveSwaggerProviderAndOptions(namedArgs, out _, out var swaggerProvider, out var swaggerOptions);
+                SetupAndRetrieveSwaggerProviderAndOptions(namedArgs, out var serviceProvider, out _, out var swaggerProvider, out var swaggerOptions);
+                await using var serviceProviderLifetime = new ServiceProviderLifetime(serviceProvider);
                 IList<string> docNames = [];
 
                 string outputPath = namedArgs.TryGetValue("--output", out var arg1)
@@ -160,7 +162,7 @@ internal class Program
                 if (swaggerProvider is not ISwaggerDocumentMetadataProvider docMetaProvider)
                 {
                     writer.WriteLine($"The registered {nameof(ISwaggerProvider)} instance does not implement {nameof(ISwaggerDocumentMetadataProvider)}; unable to list the Swagger document names.");
-                    return Task.FromResult(-1);
+                    return -1;
                 }
 
                 docNames = docMetaProvider.GetDocumentNames();
@@ -170,7 +172,7 @@ internal class Program
                     writer.WriteLine($"\"{name}\"");
                 }
 
-                return Task.FromResult(0);
+                return 0;
             }));
         });
 
@@ -200,19 +202,28 @@ internal class Program
         }
     }
 
-    private static void SetupAndRetrieveSwaggerProviderAndOptions(IDictionary<string, string> namedArgs, out IAsyncSwaggerProvider asyncSwaggerProvider, out ISwaggerProvider swaggerProvider, out IOptions<SwaggerOptions> swaggerOptions)
+    private static void SetupAndRetrieveSwaggerProviderAndOptions(IDictionary<string, string> namedArgs, out IServiceProvider serviceProvider, out IAsyncSwaggerProvider asyncSwaggerProvider, out ISwaggerProvider swaggerProvider, out IOptions<SwaggerOptions> swaggerOptions)
     {
         // 1) Configure host with provided startupassembly
         var startupAssembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(
             Path.Combine(Directory.GetCurrentDirectory(), namedArgs["startupassembly"]));
 
         // 2) Build a service container that's based on the startup assembly
-        var serviceProvider = GetServiceProvider(startupAssembly);
+        serviceProvider = GetServiceProvider(startupAssembly);
 
         // 3) Retrieve Swagger via configured provider
-        asyncSwaggerProvider = serviceProvider.GetService<IAsyncSwaggerProvider>();
-        swaggerProvider = serviceProvider.GetRequiredService<ISwaggerProvider>();
-        swaggerOptions = serviceProvider.GetService<IOptions<SwaggerOptions>>();
+        try
+        {
+            asyncSwaggerProvider = serviceProvider.GetService<IAsyncSwaggerProvider>();
+            swaggerProvider = serviceProvider.GetRequiredService<ISwaggerProvider>();
+            swaggerOptions = serviceProvider.GetService<IOptions<SwaggerOptions>>();
+        }
+        catch
+        {
+            // The caller never receives the provider when this fails, so release it here
+            (serviceProvider as IDisposable)?.Dispose();
+            throw;
+        }
     }
 
     private static string PrepareCommandLine(string[] args, IDictionary<string, string> namedArgs)
@@ -325,6 +336,20 @@ internal class Program
         {
             ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
             throw;
+        }
+    }
+
+    private sealed class ServiceProviderLifetime(IServiceProvider serviceProvider) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync()
+        {
+            if (serviceProvider is IAsyncDisposable asyncDisposable)
+            {
+                return asyncDisposable.DisposeAsync();
+            }
+
+            (serviceProvider as IDisposable)?.Dispose();
+            return default;
         }
     }
 }
