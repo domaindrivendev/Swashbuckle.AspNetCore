@@ -5,7 +5,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
 using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.Annotations;
 using Swashbuckle.AspNetCore.Swagger;
@@ -968,9 +970,21 @@ public class SwaggerGenerator(
                 if (schema is not OpenApiSchemaReference ||
                     (formParameter.ModelMetadata?.ModelType is not null && (Nullable.GetUnderlyingType(formParameter.ModelMetadata.ModelType) ?? formParameter.ModelMetadata.ModelType).IsEnum))
                 {
-                    var name = _options.DescribeAllParametersInCamelCase
-                        ? formParameter.Name.ToCamelCase()
-                        : formParameter.Name;
+                    var name = formParameter.Name;
+
+#if !NET12_0_OR_GREATER
+                    // Before ASP.NET Core 12, ApiExplorer leaves the parameter's name out of the names of its properties (dotnet/aspnetcore#68344)
+                    if (formParameter.ParameterDescriptor is ControllerParameterDescriptor { BindingInfo.BinderModelName: { Length: > 0 } prefix } &&
+                        formParameter.ModelMetadata?.MetadataKind == ModelMetadataKind.Property)
+                    {
+                        name = $"{prefix}.{name}";
+                    }
+#endif
+
+                    if (_options.DescribeAllParametersInCamelCase)
+                    {
+                        name = name.ToCamelCase();
+                    }
 
                     properties.Add(name, schema);
 
