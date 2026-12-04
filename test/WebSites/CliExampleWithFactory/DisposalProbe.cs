@@ -6,20 +6,20 @@ namespace CliExampleWithFactory;
 /// </summary>
 public sealed class DisposalProbe : IDisposable
 {
-    private static int s_created;
-    private static int s_disposed;
+    private static int created;
+    private static int disposed;
 
-    public DisposalProbe() => Interlocked.Increment(ref s_created);
+    public DisposalProbe() => Interlocked.Increment(ref created);
 
-    public static int Created => Volatile.Read(ref s_created);
+    public static int Created => Volatile.Read(ref created);
 
-    public static int Disposed => Volatile.Read(ref s_disposed);
+    public static int Disposed => Volatile.Read(ref disposed);
 
     public static void Reset()
     {
-        Volatile.Write(ref s_created, 0);
-        Volatile.Write(ref s_disposed, 0);
+        Volatile.Write(ref created, 0);
+        Volatile.Write(ref disposed, 0);
     }
 
-    public void Dispose() => Interlocked.Increment(ref s_disposed);
+    public void Dispose() => Interlocked.Increment(ref disposed);
 }
