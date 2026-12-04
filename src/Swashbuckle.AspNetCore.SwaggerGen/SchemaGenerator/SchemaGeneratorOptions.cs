@@ -90,7 +90,7 @@ public class SchemaGeneratorOptions
         // that are not allowed in the keys of the schemas of an OpenAPI document, e.g. "<>f__AnonymousType0`1".
         if (IsCompilerGenerated(modelType))
         {
-            var match = Regex.Match(modelType.Name, @"AnonymousType\d+");
+            var match = Regex.Match(modelType.Name, @"AnonymousType\d+", RegexOptions.None, TimeSpan.FromSeconds(1));
 
             if (match.Success)
             {
