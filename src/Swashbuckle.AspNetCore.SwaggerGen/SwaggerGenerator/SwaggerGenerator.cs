@@ -890,16 +890,31 @@ public class SwaggerGenerator(
 
     private static IEnumerable<string> InferRequestContentTypes(ApiDescription apiDescription)
     {
-        // If there's content types explicitly specified via ConsumesAttribute, use them
-        var explicitContentTypes = apiDescription
-            .CustomAttributes()
-            .OfType<ConsumesAttribute>()
-            .SelectMany((p) => p.ContentTypes)
-            .Distinct();
-
-        if (explicitContentTypes.Any())
+        // If there's content types explicitly specified via ConsumesAttribute, use them.
+        // ASP.NET Core applies only the attribute closest to the action, so an action-level
+        // ConsumesAttribute overrides any controller-level ones instead of merging with them.
+        if (apiDescription.TryGetMethodInfo(out MethodInfo methodInfo))
         {
-            return explicitContentTypes;
+            var actionContentTypes = methodInfo
+                .GetCustomAttributes(true)
+                .OfType<ConsumesAttribute>()
+                .SelectMany((p) => p.ContentTypes)
+                .Distinct();
+
+            if (actionContentTypes.Any())
+            {
+                return actionContentTypes;
+            }
+
+            var controllerContentTypes = (methodInfo.DeclaringType?.GetCustomAttributes(true) ?? [])
+                .OfType<ConsumesAttribute>()
+                .SelectMany((p) => p.ContentTypes)
+                .Distinct();
+
+            if (controllerContentTypes.Any())
+            {
+                return controllerContentTypes;
+            }
         }
 
         // If there's content types surfaced by ApiExplorer, use them

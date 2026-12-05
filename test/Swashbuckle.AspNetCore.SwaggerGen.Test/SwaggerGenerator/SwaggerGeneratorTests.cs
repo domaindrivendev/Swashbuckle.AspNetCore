@@ -1225,6 +1225,70 @@ public class SwaggerGeneratorTests
         Assert.Equal(["application/someMediaType"], operation.RequestBody.Content.Keys);
     }
 
+    [Theory]
+    [InlineData("Body")]
+    [InlineData("Form")]
+    public void GetSwagger_ActionLevelConsumesAttributeOverridesControllerLevel_ForRequestBodyContentTypes(
+        string bindingSourceId)
+    {
+        var subject = Subject(
+            apiDescriptions:
+            [
+                ApiDescriptionFactory.Create<FakeControllerWithConsumesAttribute>(
+                    c => nameof(c.ActionWithConsumesAttribute),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "resource",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = new BindingSource(bindingSourceId, null, false, true)
+                        }
+                    ])
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        // ASP.NET Core applies only the ConsumesAttribute closest to the action,
+        // so the controller-level content type must not be merged in (#4300).
+        Assert.Equal(["application/actionLevel"], operation.RequestBody.Content.Keys);
+    }
+
+    [Theory]
+    [InlineData("Body")]
+    [InlineData("Form")]
+    public void GetSwagger_UsesControllerLevelConsumesAttribute_IfActionHasNone(
+        string bindingSourceId)
+    {
+        var subject = Subject(
+            apiDescriptions:
+            [
+                ApiDescriptionFactory.Create<FakeControllerWithConsumesAttribute>(
+                    c => nameof(c.ActionWithoutConsumesAttribute),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "resource",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = new BindingSource(bindingSourceId, null, false, true)
+                        }
+                    ])
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        Assert.Equal(["application/controllerLevel"], operation.RequestBody.Content.Keys);
+    }
+
     [Fact]
     public void GetSwagger_GeneratesResponses_ForSupportedResponseTypes()
     {
