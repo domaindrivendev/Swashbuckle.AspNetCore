@@ -12,6 +12,8 @@ internal class CommandRunner(string commandName, string commandDescription, Text
 
     public string CommandDescription { get; private set; } = commandDescription;
 
+    public int UsageErrorExitCode { get; set; } = 1;
+
     public void Argument(string name, string description)
     {
         _argumentDescriptors.Add(name, description);
@@ -19,12 +21,12 @@ internal class CommandRunner(string commandName, string commandDescription, Text
 
     public void Option(string name, string description, bool isFlag = false)
     {
-        if (!name.StartsWith("--"))
-        {
-            throw new ArgumentException("name of option must begin with --");
-        }
+        AddOption(name, new OptionDescriptor { Description = description, IsFlag = isFlag });
+    }
 
-        _optionDescriptors.Add(name, new OptionDescriptor { Description = description, IsFlag = isFlag });
+    public void RequiredOption(string name, string description)
+    {
+        AddOption(name, new OptionDescriptor { Description = description, IsRequired = true });
     }
 
     public void OnRun(Func<IDictionary<string, string>, Task<int>> runFunc)
@@ -50,10 +52,20 @@ internal class CommandRunner(string commandName, string commandDescription, Text
         if (_subRunners.Count != 0 || !TryParseArgs(args, out IDictionary<string, string> namedArgs))
         {
             PrintUsage();
-            return 1;
+            return UsageErrorExitCode;
         }
 
         return await _runFunc(namedArgs);
+    }
+
+    private void AddOption(string name, OptionDescriptor descriptor)
+    {
+        if (!name.StartsWith("--"))
+        {
+            throw new ArgumentException("name of option must begin with --");
+        }
+
+        _optionDescriptors.Add(name, descriptor);
     }
 
     private bool TryParseArgs(IEnumerable<string> args, out IDictionary<string, string> namedArgs)
@@ -78,6 +90,14 @@ internal class CommandRunner(string commandName, string commandDescription, Text
             }
 
             namedArgs.Add(name, (!optionDescriptor.IsFlag ? argsQueue.Dequeue() : null));
+        }
+
+        foreach (var entry in _optionDescriptors)
+        {
+            if (entry.Value.IsRequired && !namedArgs.ContainsKey(entry.Key))
+            {
+                return false;
+            }
         }
 
         // Process required args - ensure corresponding values are provided
@@ -115,9 +135,14 @@ internal class CommandRunner(string commandName, string commandDescription, Text
         else
         {
             // Usage for this command
-            var optionsPart = _optionDescriptors.Count != 0 ? "[options] " : "";
+            var requiredOptions = _optionDescriptors
+                .Where(entry => entry.Value.IsRequired)
+                .Select(entry => $"{entry.Key} <value>");
+            var hasOptionalOptions = _optionDescriptors.Any(entry => !entry.Value.IsRequired);
+            var optionsParts = requiredOptions.Concat(hasOptionalOptions ? ["[options]"] : []);
             var argParts = _argumentDescriptors.Keys.Select(name => $"[{name}]");
-            _output.WriteLine($"Usage: {CommandName} {optionsPart}{string.Join(" ", argParts)}");
+            var signatureParts = optionsParts.Concat(argParts);
+            _output.WriteLine($"Usage: {CommandName} {string.Join(" ", signatureParts)}");
             _output.WriteLine();
 
             // Arguments
@@ -134,7 +159,8 @@ internal class CommandRunner(string commandName, string commandDescription, Text
                 _output.WriteLine("options:");
                 foreach (var entry in _optionDescriptors)
                 {
-                    _output.WriteLine($"  {entry.Key}:  {entry.Value.Description}");
+                    var requiredSuffix = entry.Value.IsRequired ? " (required)" : "";
+                    _output.WriteLine($"  {entry.Key}:  {entry.Value.Description}{requiredSuffix}");
                 }
                 _output.WriteLine();
             }
@@ -145,5 +171,6 @@ internal class CommandRunner(string commandName, string commandDescription, Text
     {
         public string Description;
         public bool IsFlag;
+        public bool IsRequired;
     }
 }
