@@ -21,6 +21,13 @@ public class SchemaGeneratorOptions
 
     public bool UseInlineDefinitionsForEnums { get; set; }
 
+    /// <summary>
+    /// Gets or sets whether nullable inline enum schemas include JSON null in their enum values.
+    /// Only applies when <see cref="UseInlineDefinitionsForEnums"/> is enabled. Defaults to false
+    /// to preserve compatibility with client generators that do not support null enum values.
+    /// </summary>
+    public bool IncludeNullForNullableEnums { get; set; }
+
     public Func<Type, string> SchemaIdSelector { get; set; }
 
     public bool IgnoreObsoleteProperties { get; set; }

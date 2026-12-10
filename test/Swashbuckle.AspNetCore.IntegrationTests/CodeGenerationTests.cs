@@ -1,8 +1,12 @@
 ﻿using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.OpenApi;
+using Swashbuckle.AspNetCore.Swagger;
 
 namespace Swashbuckle.AspNetCore.IntegrationTests;
 
@@ -103,6 +107,37 @@ public partial class CodeGenerationTests(ITestOutputHelper outputHelper)
                         "RequestAdapter.BaseUrl = \"file://{TempPath}\";");
                 }
             });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GeneratesValidNSwagClient_WithNullInNullableInlineEnum(bool serializeAsString)
+    {
+        using var application = new TestApplication<MinimalAppWithNullableEnums.Program>();
+        using var configuredApplication = application.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.ConfigureSwaggerGen(options => options.UseInlineDefinitionsForEnums(includeNullForNullableEnums: true));
+            services.ConfigureHttpJsonOptions(options =>
+            {
+                if (serializeAsString)
+                {
+                    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+                }
+            });
+        }));
+        var document = configuredApplication.Services.GetRequiredService<ISwaggerProvider>().GetSwagger("v1");
+        var enumSchema = document.Components.Schemas["Parent"].Properties["category"];
+        Assert.Contains(null, enumSchema.Enum);
+        Assert.True(enumSchema.Type.Value.HasFlag(serializeAsString ? JsonSchemaType.String : JsonSchemaType.Integer));
+
+        using var writer = new StringWriter();
+        document.SerializeAs(OpenApiSpecVersion.OpenApi3_0, new OpenApiJsonWriter(writer));
+
+        var generator = new ClientGenerator(outputHelper);
+        using var project = await generator.GenerateFromStringAsync(ClientGeneratorTool.NSwag, writer.ToString());
+
+        await generator.CompileAsync(project.Path);
     }
 
     [Fact]

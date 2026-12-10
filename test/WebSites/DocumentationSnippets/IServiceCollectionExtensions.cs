@@ -271,5 +271,12 @@ public static class IServiceCollectionExtensions
             options.SelectDiscriminatorDefaultMappingUsing((baseType) => baseType.IsAbstract ? null : baseType);
         });
         // end-snippet
+
+        // begin-snippet: SwaggerGen-NullableInlineEnums
+        services.AddSwaggerGen(options =>
+        {
+            options.UseInlineDefinitionsForEnums(includeNullForNullableEnums: true);
+        });
+        // end-snippet
     }
 }

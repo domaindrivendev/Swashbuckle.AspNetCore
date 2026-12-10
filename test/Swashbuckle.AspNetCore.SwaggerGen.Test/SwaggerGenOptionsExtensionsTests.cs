@@ -70,6 +70,7 @@ public static class SwaggerGenOptionsExtensionsTests
         Assert.Same(factory, generator.CustomTypeMappings[typeof(Guid)]);
         Assert.Same(factory, generator.CustomTypeMappings[typeof(DateTime)]);
         Assert.True(generator.UseInlineDefinitionsForEnums);
+        Assert.False(generator.IncludeNullForNullableEnums);
         Assert.Same(name, generator.SchemaIdSelector);
         Assert.True(generator.IgnoreObsoleteProperties);
         Assert.True(generator.UseAllOfForInheritance);
