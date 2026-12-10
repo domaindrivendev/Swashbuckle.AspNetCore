@@ -1,1 +1,3 @@
-﻿
+﻿static Microsoft.Extensions.DependencyInjection.SwaggerGenOptionsExtensions.UseInlineDefinitionsForEnums(this Swashbuckle.AspNetCore.SwaggerGen.SwaggerGenOptions swaggerGenOptions, bool includeNullForNullableEnums) -> void
+Swashbuckle.AspNetCore.SwaggerGen.SchemaGeneratorOptions.IncludeNullForNullableEnums.get -> bool
+Swashbuckle.AspNetCore.SwaggerGen.SchemaGeneratorOptions.IncludeNullForNullableEnums.set -> void

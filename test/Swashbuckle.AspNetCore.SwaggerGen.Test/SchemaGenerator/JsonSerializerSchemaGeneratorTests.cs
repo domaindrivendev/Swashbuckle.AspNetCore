@@ -1449,6 +1449,126 @@ public class JsonSerializerSchemaGeneratorTests
         Assert.Single(schema.AllOf);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void GenerateSchema_SupportsNullableInlineEnums(bool serializeAsString, bool includeNullForNullableEnums)
+    {
+        var subject = Subject(
+            configureGenerator: options =>
+            {
+                options.UseInlineDefinitionsForEnums = true;
+                options.IncludeNullForNullableEnums = includeNullForNullableEnums;
+            },
+            configureSerializer: options =>
+            {
+                if (serializeAsString)
+                {
+                    options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
+                }
+            });
+        var schemaRepository = new SchemaRepository();
+
+        var reference = Assert.IsType<OpenApiSchemaReference>(
+            subject.GenerateSchema(typeof(TypeWithEnumNullability), schemaRepository));
+        var schema = schemaRepository.Schemas[reference.Reference.Id];
+        string[] expectedValues = serializeAsString
+            ? ["\"value2\"", "\"value4\"", "\"value8\""]
+            : ["2", "4", "8"];
+
+        var nullableSchemas = new[]
+        {
+            schema.Properties[nameof(TypeWithEnumNullability.NullableValue)],
+            schema.Properties[nameof(TypeWithEnumNullability.OtherNullableValue)],
+            schema.Properties[nameof(TypeWithEnumNullability.NullableItems)].Items,
+            schema.Properties[nameof(TypeWithEnumNullability.NullableValues)].AdditionalProperties,
+            subject.GenerateSchema(typeof(IntEnum?), schemaRepository),
+        };
+        foreach (var nullableSchema in nullableSchemas)
+        {
+            Assert.True(nullableSchema.Type.Value.HasFlag(JsonSchemaType.Null));
+            Assert.Equal(
+                includeNullForNullableEnums ? expectedValues.Append(null) : expectedValues,
+                nullableSchema.Enum.Select(value => value?.ToJson()));
+        }
+
+        var nonNullableSchemas = new[]
+        {
+            schema.Properties[nameof(TypeWithEnumNullability.Value)],
+            schema.Properties[nameof(TypeWithEnumNullability.RequiredNullableValue)],
+            schema.Properties[nameof(TypeWithEnumNullability.Values)].AdditionalProperties,
+            subject.GenerateSchema(typeof(IntEnum), schemaRepository),
+        };
+        foreach (var nonNullableSchema in nonNullableSchemas)
+        {
+            Assert.False(nonNullableSchema.Type.Value.HasFlag(JsonSchemaType.Null));
+            Assert.Equal(expectedValues, nonNullableSchema.Enum.Select(value => value?.ToJson()));
+        }
+
+        Assert.Single(schemaRepository.Schemas);
+    }
+
+    [Theory]
+    [InlineData(OpenApiSpecVersion.OpenApi2_0)]
+    [InlineData(OpenApiSpecVersion.OpenApi3_0)]
+    [InlineData(OpenApiSpecVersion.OpenApi3_1)]
+    [InlineData(OpenApiSpecVersion.OpenApi3_2)]
+    public void GenerateSchema_SerializesNullInNullableInlineEnum(OpenApiSpecVersion version)
+    {
+        var schema = Assert.IsType<OpenApiSchema>(Subject(options =>
+            {
+                options.UseInlineDefinitionsForEnums = true;
+                options.IncludeNullForNullableEnums = true;
+            })
+            .GenerateSchema(typeof(IntEnum?), new SchemaRepository()));
+
+        using var document = JsonDocument.Parse(SerializeSchemaInDocument(schema, version));
+        var schemas = version == OpenApiSpecVersion.OpenApi2_0
+            ? document.RootElement.GetProperty("definitions")
+            : document.RootElement.GetProperty("components").GetProperty("schemas");
+        var serializedSchema = schemas.GetProperty("Test");
+        var values = serializedSchema.GetProperty("enum").EnumerateArray().ToArray();
+
+        Assert.Equal(["2", "4", "8", "null"], values.Select(value => value.GetRawText()));
+        if (version is OpenApiSpecVersion.OpenApi2_0 or OpenApiSpecVersion.OpenApi3_0)
+        {
+            Assert.True(serializedSchema.GetProperty(version == OpenApiSpecVersion.OpenApi2_0 ? "x-nullable" : "nullable").GetBoolean());
+        }
+        else
+        {
+            Assert.Contains(serializedSchema.GetProperty("type").EnumerateArray(), value => value.GetString() == "null");
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void GenerateSchema_PreservesReferencedEnumIdsAndValues(bool useFullName, bool includeNullForNullableEnums)
+    {
+        var subject = Subject(configureGenerator: options =>
+        {
+            options.SchemaIdSelector = type => useFullName ? type.FullName : type.Name;
+            options.IncludeNullForNullableEnums = includeNullForNullableEnums;
+        });
+        var schemaRepository = new SchemaRepository();
+
+        foreach (var enumType in new[] { typeof(IntEnum?), typeof(LongEnum?), typeof(IntEnum), typeof(LongEnum) })
+        {
+            var reference = Assert.IsType<OpenApiSchemaReference>(subject.GenerateSchema(enumType, schemaRepository));
+            var underlyingType = Nullable.GetUnderlyingType(enumType) ?? enumType;
+            Assert.Equal(useFullName ? underlyingType.FullName : underlyingType.Name, reference.Reference.Id);
+            var schema = schemaRepository.Schemas[reference.Reference.Id];
+            Assert.Equal(JsonSchemaTypes.Integer, schema.Type);
+            Assert.Equal(["2", "4", "8"], schema.Enum.Select(value => value?.ToJson()));
+        }
+
+        Assert.Equal(2, schemaRepository.Schemas.Count);
+    }
+
     [Fact]
     public void GenerateSchema_SupportsOption_UseInlineDefinitionsForEnums()
     {

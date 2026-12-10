@@ -758,6 +758,32 @@ application uses:
 - `System.Text.Json` does not support `[EnumMember]`. Use [`[JsonStringEnumMemberName]`](https://learn.microsoft.com/dotnet/api/system.text.json.serialization.jsonstringenummembernameattribute) instead (.NET 9 and later).
 - `Newtonsoft.Json` supports [`[EnumMember]`](https://www.newtonsoft.com/json/help/html/T_Newtonsoft_Json_Converters_StringEnumConverter.htm) when you use `StringEnumConverter`.
 
+## Nullable Inline Enums
+
+An enum schema must allow JSON `null` in both its type and its `enum` values for null to be valid. You can opt into this
+behavior for inline enums:
+
+<!-- markdownlint-disable MD031 MD033 -->
+<!-- snippet: SwaggerGen-NullableInlineEnums -->
+<a id='snippet-SwaggerGen-NullableInlineEnums'></a>
+```cs
+services.AddSwaggerGen(options =>
+{
+    options.UseInlineDefinitionsForEnums(includeNullForNullableEnums: true);
+});
+```
+<sup><a href='/test/WebSites/DocumentationSnippets/IServiceCollectionExtensions.cs#L275-L280' title='Snippet source file'>snippet source</a> | <a href='#snippet-SwaggerGen-NullableInlineEnums' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+<!-- markdownlint-enable MD031 MD033 -->
+
+This applies to numeric and string enums. Non-nullable enum schemas keep their original values, and no separate nullable
+enum components are created. The existing parameterless `UseInlineDefinitionsForEnums()` call and the default behavior of
+referencing shared enum schemas are unchanged.
+
+The option is disabled by default for client-generator compatibility. Check your generated clients before enabling it:
+for example, Kiota 1.39.0 can change a nullable integer property into an enum containing a null sentinel member when null
+is added to the enum values. NSwag 14.8.0 is covered by integration tests for numeric and string enums in OpenAPI 3.0.
+
 ## Override Schema for Specific Types
 
 Out-of-the-box, Swashbuckle.AspNetCore performs a best-effort generating JSON schemas that accurately describe your request and response payloads.
