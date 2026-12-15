@@ -87,16 +87,16 @@ dotnet tool install -g Swashbuckle.AspNetCore.Cli
 
     Exit codes:
     * `0`: the generated OpenAPI document matches `[input]`;
-    * `1`: the generated OpenAPI document differs from `[input]`;
-    * `2`: invalid arguments, `[input]` does not exist, or document generation failed.
+    * `1`: invalid arguments, `[input]` does not exist, or document generation failed;
+    * `2`: the generated OpenAPI document differs from `[input]`.
 
     For example, to verify that a committed `openapi.json` stays up to date in CI:
 
     ```terminal
-    dotnet swagger verify --input openapi.json src/MyApp/bin/Release/net10.0/MyApp.dll v1
+    dotnet swagger verify --input openapi.json src/MyApp/bin/Release/net11.0/MyApp.dll v1
     ```
 
-> [!NOTE]
+> [!TIP]
 > Generate and update baseline files directly with `swagger tofile --output [path]` rather than shell redirection (such as PowerShell `>`), which can introduce a UTF-8/UTF-16 BOM or a trailing newline and cause false mismatches. OpenAPI documents are always generated using LF (`\n`) line endings, so if the baseline file is committed to Git, configure `.gitattributes` (for example `openapi.json text eol=lf`) so that `core.autocrlf` does not convert it to CRLF (`\r\n`) on checkout.
 
 ## Use the CLI Tool with a Custom Host Configuration

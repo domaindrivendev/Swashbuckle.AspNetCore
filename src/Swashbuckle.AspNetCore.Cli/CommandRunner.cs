@@ -12,8 +12,6 @@ internal class CommandRunner(string commandName, string commandDescription, Text
 
     public string CommandDescription { get; private set; } = commandDescription;
 
-    public int UsageErrorExitCode { get; set; } = 1;
-
     public void Argument(string name, string description)
     {
         _argumentDescriptors.Add(name, description);
@@ -52,7 +50,7 @@ internal class CommandRunner(string commandName, string commandDescription, Text
         if (_subRunners.Count != 0 || !TryParseArgs(args, out IDictionary<string, string> namedArgs))
         {
             PrintUsage();
-            return UsageErrorExitCode;
+            return 1;
         }
 
         return await _runFunc(namedArgs);

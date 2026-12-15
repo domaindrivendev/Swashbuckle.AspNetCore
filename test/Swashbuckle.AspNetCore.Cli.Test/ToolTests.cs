@@ -397,7 +397,7 @@ public static class ToolTests
             Path.Combine(Directory.GetCurrentDirectory(), "Basic.dll"),
             "v1");
 
-        Assert.Equal(1, result.ExitCode);
+        Assert.Equal(2, result.ExitCode);
         Assert.Contains("does not match", result.StandardError, StringComparison.Ordinal);
         Assert.Contains("dotnet swagger tofile --output", result.StandardError, StringComparison.Ordinal);
         Assert.Contains("--openapiversion 3.1 --yaml", result.StandardError, StringComparison.Ordinal);
@@ -428,7 +428,7 @@ public static class ToolTests
             assemblyPath,
             "v1");
 
-        Assert.Equal(1, result.ExitCode);
+        Assert.Equal(2, result.ExitCode);
         Assert.Contains("does not match", result.StandardError, StringComparison.Ordinal);
     }
 
@@ -464,7 +464,7 @@ public static class ToolTests
             assemblyPath,
             "v1");
 
-        Assert.Equal(1, result.ExitCode);
+        Assert.Equal(2, result.ExitCode);
         Assert.Contains("does not match", result.StandardError, StringComparison.Ordinal);
     }
 
@@ -478,7 +478,7 @@ public static class ToolTests
             Path.Combine(Directory.GetCurrentDirectory(), "Basic.dll"),
             "v1");
 
-        Assert.Equal(2, result.ExitCode);
+        Assert.Equal(1, result.ExitCode);
         Assert.Contains("does not exist", result.StandardError, StringComparison.Ordinal);
     }
 
@@ -490,7 +490,7 @@ public static class ToolTests
             Path.Combine(Directory.GetCurrentDirectory(), "Basic.dll"),
             "v1");
 
-        Assert.Equal(2, result.ExitCode);
+        Assert.Equal(1, result.ExitCode);
         Assert.Contains("--input <value>", result.StandardOutput, StringComparison.Ordinal);
         Assert.Contains("(required)", result.StandardOutput, StringComparison.Ordinal);
     }
@@ -534,7 +534,7 @@ public static class ToolTests
             assemblyPath,
             "v1");
 
-        Assert.Equal(1, mismatchResult.ExitCode);
+        Assert.Equal(2, mismatchResult.ExitCode);
         Assert.Contains("does not match", mismatchResult.StandardError, StringComparison.Ordinal);
     }
 
@@ -548,7 +548,7 @@ public static class ToolTests
             "./does_not_exist.dll",
             "v1");
 
-        Assert.Equal(2, result.ExitCode);
+        Assert.Equal(1, result.ExitCode);
         Assert.Contains("does_not_exist.dll", result.StandardError, StringComparison.Ordinal);
     }
 
@@ -559,8 +559,8 @@ public static class ToolTests
     [InlineData(1, new[] { "tofile", "--unknown" })]
     [InlineData(1, new[] { "list" })]
     [InlineData(1, new[] { "list", "--unknown" })]
-    [InlineData(2, new[] { "verify", "--unknown" })]
-    [InlineData(2, new[] { "_verify", "Basic.dll", "v1" })]
+    [InlineData(1, new[] { "verify", "--unknown" })]
+    [InlineData(1, new[] { "_verify", "Basic.dll", "v1" })]
     public static async Task Returns_Expected_Exit_Code_For_Invalid_Arguments(int expectedExitCode, string[] args)
     {
         var result = await RunCliProcessAsync(args);

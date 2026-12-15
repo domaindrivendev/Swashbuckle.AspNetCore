@@ -117,35 +117,16 @@ public static class CommandRunnerTests
             c.Argument("target", "target argument");
             c.RequiredOption("--input", "input file path");
             c.Option("--yaml", "yaml output", isFlag: true);
-            c.UsageErrorExitCode = 2;
         });
 
         var exitCode = await subject.RunAsync(["verify", "app.dll"]);
 
         var usage = output.ToString();
-        Assert.Equal(2, exitCode);
+        Assert.Equal(1, exitCode);
         Assert.Contains("Usage: test verify --input <value> [options] [target]", usage, StringComparison.Ordinal);
         Assert.Contains("  --input:  input file path (required)", usage, StringComparison.Ordinal);
         Assert.Contains("  --yaml:  yaml output", usage, StringComparison.Ordinal);
         Assert.DoesNotContain("--yaml:  yaml output (required)", usage, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public static async Task Run_ReturnsDefaultUsageErrorExitCode_UnlessOverridden()
-    {
-        var subject = new CommandRunner("test", "a test", new StringWriter());
-        subject.SubCommand("tofile", "default usage exit code", c =>
-        {
-            c.Argument("target", "target argument");
-        });
-        subject.SubCommand("verify", "custom usage exit code", c =>
-        {
-            c.Argument("target", "target argument");
-            c.UsageErrorExitCode = 2;
-        });
-
-        Assert.Equal(1, await subject.RunAsync(["tofile"]));
-        Assert.Equal(2, await subject.RunAsync(["verify"]));
     }
 
     [Fact]

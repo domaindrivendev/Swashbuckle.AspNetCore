@@ -79,9 +79,8 @@ internal class Program
         {
             ConfigureSwaggerOptions(c);
             c.RequiredOption("--input", "relative path to the Swagger file to verify");
-            c.UsageErrorExitCode = 2;
 
-            c.OnRun((namedArgs) => ExecuteWithErrorHandlingAsync(() => RunSubProcess(args, namedArgs), errorExitCode: 2));
+            c.OnRun((namedArgs) => ExecuteWithErrorHandlingAsync(() => RunSubProcess(args, namedArgs)));
         });
 
         // > dotnet swagger _verify ... (* should only be invoked via "dotnet exec")
@@ -89,7 +88,6 @@ internal class Program
         {
             ConfigureSwaggerOptions(c, isInternal: true);
             c.RequiredOption("--input", "");
-            c.UsageErrorExitCode = 2;
 
             c.OnRun((namedArgs) => ExecuteWithErrorHandlingAsync(async () =>
             {
@@ -98,7 +96,7 @@ internal class Program
                 if (!File.Exists(inputPath))
                 {
                     Console.Error.WriteLine($"Swagger file {inputPath} does not exist");
-                    return 2;
+                    return 1;
                 }
 
                 using var baseline = new MemoryStream();
@@ -113,12 +111,12 @@ internal class Program
                 if (!StreamsEqual(baseline, generated))
                 {
                     Console.Error.WriteLine($"Swagger JSON/YAML does not match {inputPath}. Update it with: {BuildToFileUpdateCommand(namedArgs)}");
-                    return 1;
+                    return 2;
                 }
 
                 Console.WriteLine($"Swagger JSON/YAML verified against {inputPath}");
                 return 0;
-            }, errorExitCode: 2));
+            }));
         });
 
         // > dotnet swagger list
@@ -242,7 +240,7 @@ internal class Program
 #endif
     }
 
-    private static async Task<int> ExecuteWithErrorHandlingAsync(Func<Task<int>> action, int errorExitCode = 1)
+    private static async Task<int> ExecuteWithErrorHandlingAsync(Func<Task<int>> action)
     {
         try
         {
@@ -251,7 +249,7 @@ internal class Program
         catch (Exception ex)
         {
             Console.Error.WriteLine(ex);
-            return errorExitCode;
+            return 1;
         }
     }
 
