@@ -55,8 +55,10 @@ internal class Program
 
             c.OnRun((namedArgs) => ExecuteWithErrorHandlingAsync(async () =>
             {
-                SetupAndRetrieveSwaggerProviderAndOptions(namedArgs, out var serviceProvider, out var asyncSwaggerProvider, out var swaggerProvider, out var swaggerOptions);
-                await using var serviceProviderLifetime = new ServiceProviderLifetime(serviceProvider);
+                await using var lifetime = CreateServiceProvider(namedArgs);
+                var asyncSwaggerProvider = lifetime.Services.GetService<IAsyncSwaggerProvider>();
+                var swaggerProvider = lifetime.Services.GetRequiredService<ISwaggerProvider>();
+                var swaggerOptions = lifetime.Services.GetService<IOptions<SwaggerOptions>>();
                 var swaggerDocumentSerializer = swaggerOptions?.Value?.CustomDocumentSerializer;
 
                 var host = namedArgs.TryGetValue("--host", out var arg) ? arg : null;
@@ -139,8 +141,8 @@ internal class Program
             c.Option("--output", "");
             c.OnRun((namedArgs) => ExecuteWithErrorHandlingAsync(async () =>
             {
-                SetupAndRetrieveSwaggerProviderAndOptions(namedArgs, out var serviceProvider, out _, out var swaggerProvider, out var swaggerOptions);
-                await using var serviceProviderLifetime = new ServiceProviderLifetime(serviceProvider);
+                await using var lifetime = CreateServiceProvider(namedArgs);
+                var swaggerProvider = lifetime.Services.GetRequiredService<ISwaggerProvider>();
                 IList<string> docNames = [];
 
                 string outputPath = namedArgs.TryGetValue("--output", out var arg1)
@@ -202,28 +204,12 @@ internal class Program
         }
     }
 
-    private static void SetupAndRetrieveSwaggerProviderAndOptions(IDictionary<string, string> namedArgs, out IServiceProvider serviceProvider, out IAsyncSwaggerProvider asyncSwaggerProvider, out ISwaggerProvider swaggerProvider, out IOptions<SwaggerOptions> swaggerOptions)
+    private static ServiceProviderLifetime CreateServiceProvider(IDictionary<string, string> namedArgs)
     {
-        // 1) Configure host with provided startupassembly
         var startupAssembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(
             Path.Combine(Directory.GetCurrentDirectory(), namedArgs["startupassembly"]));
 
-        // 2) Build a service container that's based on the startup assembly
-        serviceProvider = GetServiceProvider(startupAssembly);
-
-        // 3) Retrieve Swagger via configured provider
-        try
-        {
-            asyncSwaggerProvider = serviceProvider.GetService<IAsyncSwaggerProvider>();
-            swaggerProvider = serviceProvider.GetRequiredService<ISwaggerProvider>();
-            swaggerOptions = serviceProvider.GetService<IOptions<SwaggerOptions>>();
-        }
-        catch
-        {
-            // The caller never receives the provider when this fails, so release it here
-            (serviceProvider as IDisposable)?.Dispose();
-            throw;
-        }
+        return GetServiceProvider(startupAssembly);
     }
 
     private static string PrepareCommandLine(string[] args, IDictionary<string, string> namedArgs)
@@ -261,26 +247,27 @@ internal class Program
             : path;
     }
 
-    internal static IServiceProvider GetServiceProvider(Assembly startupAssembly, TimeSpan? waitTimeout = null)
+    internal static ServiceProviderLifetime GetServiceProvider(Assembly startupAssembly, TimeSpan? waitTimeout = null)
     {
         if (TryGetCustomHost(startupAssembly, "SwaggerHostFactory", "CreateHost", out IHost host))
         {
-            return host.Services;
+            return new(host.Services, host);
         }
 
 #pragma warning disable ASPDEPR008
         if (TryGetCustomHost(startupAssembly, "SwaggerWebHostFactory", "CreateWebHost", out IWebHost webHost))
         {
-            return webHost.Services;
+            return new(webHost.Services, webHost);
         }
 #pragma warning restore ASPDEPR008
 
         try
         {
-            return Host.CreateDefaultBuilder()
+            var defaultHost = Host.CreateDefaultBuilder()
                .ConfigureWebHostDefaults(builder => builder.UseStartup(startupAssembly.GetName().Name))
-               .Build()
-               .Services;
+               .Build();
+
+            return new(defaultHost.Services, defaultHost);
         }
         catch
         {
@@ -288,7 +275,7 @@ internal class Program
 
             if (serviceProvider != null)
             {
-                return serviceProvider;
+                return new(serviceProvider, serviceProvider);
             }
 
             throw;
@@ -339,16 +326,18 @@ internal class Program
         }
     }
 
-    private sealed class ServiceProviderLifetime(IServiceProvider serviceProvider) : IAsyncDisposable
+    internal sealed class ServiceProviderLifetime(IServiceProvider services, object owner) : IAsyncDisposable
     {
+        public IServiceProvider Services { get; } = services;
+
         public ValueTask DisposeAsync()
         {
-            if (serviceProvider is IAsyncDisposable asyncDisposable)
+            if (owner is IAsyncDisposable asyncDisposable)
             {
                 return asyncDisposable.DisposeAsync();
             }
 
-            (serviceProvider as IDisposable)?.Dispose();
+            (owner as IDisposable)?.Dispose();
             return default;
         }
     }

@@ -24,6 +24,7 @@ public static class HostDisposalTests
             Assert.Equal(0, exitCode);
             Assert.Equal(1, DisposalProbe.Created);
             Assert.Equal(1, DisposalProbe.Disposed);
+            Assert.Equal(1, DisposalProbe.HostsDisposed);
         }
         finally
         {
@@ -51,6 +52,7 @@ public static class HostDisposalTests
             Assert.Equal(0, exitCode);
             Assert.Equal(1, DisposalProbe.Created);
             Assert.Equal(1, DisposalProbe.Disposed);
+            Assert.Equal(1, DisposalProbe.HostsDisposed);
         }
         finally
         {
