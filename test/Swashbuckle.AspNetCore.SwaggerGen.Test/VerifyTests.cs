@@ -1222,6 +1222,65 @@ public partial class VerifyTests
         await Verify(document);
     }
 
+    [Fact]
+    public async Task ActionHavingNamedFromFormParameters()
+    {
+        var parameters = typeof(FakeController)
+            .GetMethod(nameof(FakeController.ActionHavingNamedFromFormParameters))
+            .GetParameters();
+
+        var descriptors = parameters
+            .Select((parameter) => new ControllerParameterDescriptor
+            {
+                Name = parameter.Name,
+                ParameterType = parameter.ParameterType,
+                ParameterInfo = parameter,
+                BindingInfo = BindingInfo.GetBindingInfo(parameter.GetCustomAttributes()),
+            })
+            .ToArray();
+
+        var apiDescription = ApiDescriptionFactory.Create<FakeController>(
+            c => nameof(c.ActionHavingNamedFromFormParameters),
+            groupName: "v1",
+            httpMethod: "POST",
+            relativePath: "resource");
+
+        apiDescription.ParameterDescriptions.Add(new ApiParameterDescription
+        {
+            Name = "Id",
+            Source = BindingSource.Form,
+            Type = typeof(int),
+            ModelMetadata = ModelMetadataFactory.CreateForParameter(parameters[0]),
+            ParameterDescriptor = descriptors[0],
+        });
+
+        foreach (var propertyName in new[] { nameof(FakeController.FormItem.Id), nameof(FakeController.FormItem.Name) })
+        {
+            var modelMetadata = ModelMetadataFactory.CreateForProperty(typeof(FakeController.FormItem), propertyName);
+            var name = propertyName;
+
+#if NET12_0_OR_GREATER
+            // From ASP.NET Core 12, ApiExplorer adds the parameter's name itself (dotnet/aspnetcore#68344)
+            name = $"{descriptors[1].BindingInfo.BinderModelName}.{name}";
+#endif
+
+            apiDescription.ParameterDescriptions.Add(new ApiParameterDescription
+            {
+                Name = name,
+                Source = BindingSource.Form,
+                Type = modelMetadata.ModelType,
+                ModelMetadata = modelMetadata,
+                ParameterDescriptor = descriptors[1],
+            });
+        }
+
+        var subject = Subject(apiDescriptions: [apiDescription]);
+
+        var document = subject.GetSwagger("v1");
+
+        await Verify(document);
+    }
+
     [Theory]
     [InlineData(typeof(TypeWithValidationAttributes))]
     [InlineData(typeof(TypeWithValidationAttributesViaMetadataType))]

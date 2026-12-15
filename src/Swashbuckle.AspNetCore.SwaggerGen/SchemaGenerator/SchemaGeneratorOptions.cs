@@ -1,4 +1,6 @@
-﻿using Microsoft.OpenApi;
+﻿using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
+using Microsoft.OpenApi;
 
 namespace Swashbuckle.AspNetCore.SwaggerGen;
 
@@ -53,16 +55,50 @@ public class SchemaGeneratorOptions
 
     private string DefaultSchemaIdSelector(Type modelType)
     {
+        if (modelType.IsArray && IsCompilerGenerated(modelType.GetElementType()))
+        {
+            // Build the ID from the element type, as its name contains characters that are not valid in a schema ID.
+            var rank = modelType.GetArrayRank();
+            return DefaultSchemaIdSelector(modelType.GetElementType()) + (rank == 1 ? "Array" : $"Array{rank}D");
+        }
+
         if (!modelType.IsConstructedGenericType)
         {
-            return modelType.Name.Replace("[]", "Array");
+            return GetSchemaIdName(modelType).Replace("[]", "Array");
         }
 
         var prefix = modelType.GetGenericArguments()
             .Select(DefaultSchemaIdSelector)
             .Aggregate((previous, current) => previous + current);
 
-        return prefix + modelType.Name.Split('`').First();
+        return prefix + GetSchemaIdName(modelType).Split('`').First();
+    }
+
+    private static bool IsCompilerGenerated(Type type)
+    {
+        while (type.IsArray)
+        {
+            type = type.GetElementType();
+        }
+
+        return type.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false);
+    }
+
+    private static string GetSchemaIdName(Type modelType)
+    {
+        // The names of compiler-generated types (such as anonymous types) contain characters
+        // that are not allowed in the keys of the schemas of an OpenAPI document, e.g. "<>f__AnonymousType0`1".
+        if (IsCompilerGenerated(modelType))
+        {
+            var match = Regex.Match(modelType.Name, @"AnonymousType\d+", RegexOptions.None, TimeSpan.FromSeconds(1));
+
+            if (match.Success)
+            {
+                return match.Value + modelType.Name.Substring(match.Index + match.Length);
+            }
+        }
+
+        return modelType.Name;
     }
 
     private IEnumerable<Type> DefaultSubTypesSelector(Type baseType)

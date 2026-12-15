@@ -2935,6 +2935,250 @@ public class SwaggerGeneratorTests
     }
 
     [Fact]
+    public void GetSwagger_PrefixesFormPropertiesOfComplexType_WithFromFormName()
+    {
+        var parameters = typeof(FakeController)
+            .GetMethod(nameof(FakeController.ActionHavingNamedFromFormParameters))
+            .GetParameters();
+
+        var childItem = FromFormParameterDescriptor(parameters[1]);
+
+        var subject = Subject(
+            apiDescriptions:
+            [
+                FromFormApiDescription(
+                    nameof(FakeController.ActionHavingNamedFromFormParameters),
+                    FromFormParameter(parameters[0]),
+                    FromFormProperty(childItem, nameof(FakeController.FormItem.Id)),
+                    FromFormProperty(childItem, nameof(FakeController.FormItem.Name)))
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        var mediaType = operation.RequestBody.Content["multipart/form-data"];
+        Assert.Equal(["Id", "ChildItem.Id", "ChildItem.Name"], mediaType.Schema.Properties.Keys);
+        Assert.Equal(["ChildItem.Name"], mediaType.Schema.Required);
+        Assert.Equal(["Id", "ChildItem.Id", "ChildItem.Name"], mediaType.Encoding.Keys);
+    }
+
+    [Theory]
+    [InlineData(false, "Child.Id", "Child.Name")]
+    [InlineData(true, "child.id", "child.name")]
+    public void GetSwagger_PrefixesFormPropertiesOfComplexType_WithFromFormName_WhenNamesDoNotClash(
+        bool describeAllParametersInCamelCase,
+        string expectedIdName,
+        string expectedNameName)
+    {
+        var parameters = typeof(FakeController)
+            .GetMethod(nameof(FakeController.ActionHavingNamedFromFormObject))
+            .GetParameters();
+
+        var child = FromFormParameterDescriptor(parameters[0]);
+
+        var subject = Subject(
+            apiDescriptions:
+            [
+                FromFormApiDescription(
+                    nameof(FakeController.ActionHavingNamedFromFormObject),
+                    FromFormProperty(child, nameof(FakeController.FormItem.Id)),
+                    FromFormProperty(child, nameof(FakeController.FormItem.Name)))
+            ],
+            options: new SwaggerGeneratorOptions
+            {
+                SwaggerDocs = new Dictionary<string, OpenApiInfo>
+                {
+                    ["v1"] = new OpenApiInfo { Version = "V1", Title = "Test API" }
+                },
+                DescribeAllParametersInCamelCase = describeAllParametersInCamelCase
+            }
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        var mediaType = operation.RequestBody.Content["multipart/form-data"];
+        Assert.Equal([expectedIdName, expectedNameName], mediaType.Schema.Properties.Keys);
+        Assert.Equal([expectedNameName], mediaType.Schema.Required);
+        Assert.Equal([expectedIdName, expectedNameName], mediaType.Encoding.Keys);
+    }
+
+    [Fact]
+    public void GetSwagger_PrefixesFormPropertiesOfComplexType_WithBindPrefix()
+    {
+        var parameters = typeof(FakeController)
+            .GetMethod(nameof(FakeController.ActionHavingFromFormObjectWithBindPrefix))
+            .GetParameters();
+
+        var item = FromFormParameterDescriptor(parameters[0]);
+
+        var subject = Subject(
+            apiDescriptions:
+            [
+                FromFormApiDescription(
+                    nameof(FakeController.ActionHavingFromFormObjectWithBindPrefix),
+                    FromFormProperty(item, nameof(FakeController.FormItem.Id)),
+                    FromFormProperty(item, nameof(FakeController.FormItem.Name)))
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        var mediaType = operation.RequestBody.Content["multipart/form-data"];
+        Assert.Equal(["Pre.Id", "Pre.Name"], mediaType.Schema.Properties.Keys);
+        Assert.Equal(["Pre.Id", "Pre.Name"], mediaType.Encoding.Keys);
+    }
+
+    [Fact]
+    public void GetSwagger_PrefixesNestedFormPropertiesOfComplexType_WithFromFormName()
+    {
+        var parameters = typeof(FakeController)
+            .GetMethod(nameof(FakeController.ActionHavingNamedFromFormObjectWithNestedObject))
+            .GetParameters();
+
+        var order = FromFormParameterDescriptor(parameters[0]);
+
+        // ApiExplorer already includes the name of the nested property
+        var subject = Subject(
+            apiDescriptions:
+            [
+                FromFormApiDescription(
+                    nameof(FakeController.ActionHavingNamedFromFormObjectWithNestedObject),
+                    FromFormProperty(order, nameof(FakeController.FormOrder.Id), containerType: typeof(FakeController.FormOrder)),
+                    FromFormProperty(order, nameof(FakeController.FormItem.Id), "Item.Id"),
+                    FromFormProperty(order, nameof(FakeController.FormItem.Name), "Item.Name"))
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        var mediaType = operation.RequestBody.Content["multipart/form-data"];
+        Assert.Equal(["Order.Id", "Order.Item.Id", "Order.Item.Name"], mediaType.Schema.Properties.Keys);
+        Assert.Equal(["Order.Item.Name"], mediaType.Schema.Required);
+        Assert.Equal(["Order.Id", "Order.Item.Id", "Order.Item.Name"], mediaType.Encoding.Keys);
+    }
+
+    [Fact]
+    public void GetSwagger_PrefixesFormFilePropertiesOfComplexType_WithFromFormName()
+    {
+        var parameters = typeof(FakeController)
+            .GetMethod(nameof(FakeController.ActionHavingNamedFromFormObjectWithFormFile))
+            .GetParameters();
+
+        var upload = FromFormParameterDescriptor(parameters[0]);
+
+        var subject = Subject(
+            apiDescriptions:
+            [
+                FromFormApiDescription(
+                    nameof(FakeController.ActionHavingNamedFromFormObjectWithFormFile),
+                    FromFormProperty(upload, nameof(FakeController.FormUpload.Title), containerType: typeof(FakeController.FormUpload)),
+                    FromFormProperty(upload, nameof(FakeController.FormUpload.File), containerType: typeof(FakeController.FormUpload), source: BindingSource.FormFile))
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        var mediaType = operation.RequestBody.Content["multipart/form-data"];
+        Assert.Equal(["Doc.Title", "Doc.File"], mediaType.Schema.Properties.Keys);
+        Assert.Equal(JsonSchemaTypes.String, mediaType.Schema.Properties["Doc.File"].Type);
+        Assert.Equal("binary", mediaType.Schema.Properties["Doc.File"].Format);
+        Assert.Equal(["Doc.Title", "Doc.File"], mediaType.Encoding.Keys);
+    }
+
+    [Theory]
+    [InlineData(nameof(FakeController.ActionHavingFromFormObjectWithoutName))]
+    [InlineData(nameof(FakeController.ActionHavingFromFormObjectWithEmptyName))]
+    public void GetSwagger_DoesNotPrefixFormPropertiesOfComplexType_WithoutFromFormName(string actionName)
+    {
+        // With an empty name, MVC binds the properties without a prefix too
+        var parameters = typeof(FakeController)
+            .GetMethod(actionName)
+            .GetParameters();
+
+        var item = FromFormParameterDescriptor(parameters[0]);
+
+        var subject = Subject(
+            apiDescriptions:
+            [
+                FromFormApiDescription(
+                    actionName,
+                    FromFormProperty(item, nameof(FakeController.FormItem.Id)),
+                    FromFormProperty(item, nameof(FakeController.FormItem.Name)))
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        var mediaType = operation.RequestBody.Content["multipart/form-data"];
+        Assert.Equal(["Id", "Name"], mediaType.Schema.Properties.Keys);
+        Assert.Equal(["Name"], mediaType.Schema.Required);
+    }
+
+    [Fact]
+    public void GetSwagger_DoesNotPrefixFormPropertiesOfComplexType_BoundToControllerPropertyWithFromFormName()
+    {
+        // ApiExplorer already includes the name of a bound controller property in the names of its properties
+        var property = typeof(FakeController).GetProperty(nameof(FakeController.BoundFormItem));
+
+        var boundFormItem = new ControllerBoundPropertyDescriptor
+        {
+            Name = property.Name,
+            ParameterType = property.PropertyType,
+            PropertyInfo = property,
+            BindingInfo = BindingInfo.GetBindingInfo(property.GetCustomAttributes()),
+        };
+
+        var subject = Subject(
+            apiDescriptions:
+            [
+                FromFormApiDescription(
+                    nameof(FakeController.ActionWithNoParameters),
+                    FromFormProperty(boundFormItem, nameof(FakeController.FormItem.Id), "Bound.Id"),
+                    FromFormProperty(boundFormItem, nameof(FakeController.FormItem.Name), "Bound.Name"))
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        var mediaType = operation.RequestBody.Content["multipart/form-data"];
+        Assert.Equal(["Bound.Id", "Bound.Name"], mediaType.Schema.Properties.Keys);
+        Assert.Equal(["Bound.Id", "Bound.Name"], mediaType.Encoding.Keys);
+    }
+
+    [Fact]
+    public void GetSwagger_DoesNotPrefixFormParameter_WithoutModelMetadata()
+    {
+        // Without metadata a property can't be told apart from the parameter itself, so the name is kept
+        var parameters = typeof(FakeController)
+            .GetMethod(nameof(FakeController.ActionHavingNamedFromFormObject))
+            .GetParameters();
+
+        var child = FromFormParameterDescriptor(parameters[0]);
+
+        var subject = Subject(
+            apiDescriptions:
+            [
+                FromFormApiDescription(
+                    nameof(FakeController.ActionHavingNamedFromFormObject),
+                    new ApiParameterDescription { Name = "Child", Source = BindingSource.Form, ParameterDescriptor = child })
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        var mediaType = operation.RequestBody.Content["multipart/form-data"];
+        Assert.Equal(["Child"], mediaType.Schema.Properties.Keys);
+    }
+
+    [Fact]
     public void GetSwagger_Works_As_Expected_When_TypeIsEnum_AndModelMetadataTypeIsString()
     {
         var subject = Subject(
@@ -3372,6 +3616,75 @@ public class SwaggerGeneratorTests
             swaggerDoc.Info.Contact.Name += "1";
             swaggerDoc.Info.Extensions?.Remove("x-gen");
         }
+    }
+
+    private static ApiDescription FromFormApiDescription(string actionName, params ApiParameterDescription[] parameterDescriptions)
+    {
+        var apiDescription = ApiDescriptionFactory.Create<FakeController>(
+            _ => actionName,
+            groupName: "v1",
+            httpMethod: "POST",
+            relativePath: "resource");
+
+        foreach (var parameterDescription in parameterDescriptions)
+        {
+            apiDescription.ParameterDescriptions.Add(parameterDescription);
+        }
+
+        return apiDescription;
+    }
+
+    private static ControllerParameterDescriptor FromFormParameterDescriptor(ParameterInfo parameter) => new()
+    {
+        Name = parameter.Name,
+        ParameterType = parameter.ParameterType,
+        ParameterInfo = parameter,
+        BindingInfo = BindingInfo.GetBindingInfo(parameter.GetCustomAttributes()),
+    };
+
+    // These match the descriptions ApiExplorer creates for a [FromForm] action parameter of a simple type,
+    // and for each property of one of a complex type, which has the action parameter as its descriptor.
+    private static ApiParameterDescription FromFormParameter(ParameterInfo parameter)
+    {
+        var descriptor = FromFormParameterDescriptor(parameter);
+
+        return new()
+        {
+            Name = descriptor.BindingInfo.BinderModelName ?? parameter.Name,
+            Source = BindingSource.Form,
+            Type = parameter.ParameterType,
+            ModelMetadata = ModelMetadataFactory.CreateForParameter(parameter),
+            ParameterDescriptor = descriptor,
+        };
+    }
+
+    private static ApiParameterDescription FromFormProperty(
+        ParameterDescriptor descriptor,
+        string propertyName,
+        string name = null,
+        Type containerType = null,
+        BindingSource source = null)
+    {
+        var modelMetadata = ModelMetadataFactory.CreateForProperty(containerType ?? typeof(FakeController.FormItem), propertyName);
+
+        name ??= propertyName;
+
+#if NET12_0_OR_GREATER
+        // From ASP.NET Core 12, ApiExplorer adds the parameter's name itself (dotnet/aspnetcore#68344)
+        if (descriptor is ControllerParameterDescriptor { BindingInfo.BinderModelName: { Length: > 0 } prefix })
+        {
+            name = $"{prefix}.{name}";
+        }
+#endif
+
+        return new()
+        {
+            Name = name,
+            Source = source ?? BindingSource.Form,
+            Type = modelMetadata.ModelType,
+            ModelMetadata = modelMetadata,
+            ParameterDescriptor = descriptor,
+        };
     }
 
     private static SwaggerGenerator Subject(
