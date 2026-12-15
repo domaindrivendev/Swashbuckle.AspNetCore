@@ -74,6 +74,14 @@ public IActionResult Post([FromBody] Product product)
 <!-- endSnippet -->
 <!-- markdownlint-enable MD031 MD033 -->
 
+OpenAPI has one response entry per status code. Two `[SwaggerResponse(200, ...)]` attributes update the same entry.
+To show several payloads for a single `200` response in OpenAPI 3.x, register an
+[operation filter](configure-and-customize-swaggergen.md#operation-filters) after `EnableAnnotations()`.
+For the relevant action and response content type (such as `application/json`), clear any existing `OpenApiMediaType.Example`. Initialize `Examples`
+if needed and add an `OpenApiExample` for each name. Set each example's `Value` to the corresponding payload.
+Parameter examples are defined separately. Using the same name in both places does not link them.
+See the [OpenAPI example with two named response payloads](https://spec.openapis.org/oas/v3.1.1.html#media-type-examples-0).
+
 ## Enrich Parameter Metadata
 
 You can annotate path, query or header-bound parameters or properties (i.e. decorated with `[FromRoute]`, `[FromQuery]`
