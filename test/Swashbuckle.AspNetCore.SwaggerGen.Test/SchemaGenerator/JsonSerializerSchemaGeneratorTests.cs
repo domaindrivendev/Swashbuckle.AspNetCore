@@ -1449,6 +1449,75 @@ public class JsonSerializerSchemaGeneratorTests
         Assert.Single(schema.AllOf);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GenerateSchema_UsesOneOfOnlyForNullableObjectReferences(bool extendReferences)
+    {
+        var subject = Subject(c =>
+        {
+            c.SupportNonNullableReferenceTypes = true;
+            c.UseAllOfToExtendReferenceSchemas = extendReferences;
+            c.UseOneOfForNullableObjectReferences = true;
+        });
+        var repository = new SchemaRepository();
+
+        subject.GenerateSchema(typeof(TypeWithObjectReferences), repository);
+
+        var schema = repository.Schemas[nameof(TypeWithObjectReferences)];
+        Assert.Contains(nameof(TypeWithObjectReferences.Secondary), schema.Required);
+        Assert.Equal(JsonSchemaTypes.Object, repository.Schemas[nameof(ComplexType)].Type);
+        Assert.Null(schema.Properties[nameof(TypeWithObjectReferences.Status)].OneOf);
+
+        var secondary = schema.Properties[nameof(TypeWithObjectReferences.Secondary)];
+        Assert.Null(secondary.AllOf);
+        Assert.Collection(secondary.OneOf,
+            item => Assert.Equal(nameof(ComplexType), Assert.IsType<OpenApiSchemaReference>(item).Reference.Id),
+            item =>
+            {
+                Assert.Equal(JsonSchemaType.Object | JsonSchemaType.Null, item.Type);
+                Assert.Null(Assert.Single(item.Enum));
+            });
+
+        foreach (var name in new[] { nameof(TypeWithObjectReferences.Primary), nameof(TypeWithObjectReferences.Validated) })
+        {
+            var property = schema.Properties[name];
+            var reference = extendReferences ? Assert.Single(property.AllOf) : property;
+            Assert.Equal(nameof(ComplexType), Assert.IsType<OpenApiSchemaReference>(reference).Reference.Id);
+        }
+    }
+
+    [Theory]
+    [InlineData(OpenApiSpecVersion.OpenApi3_0)]
+    [InlineData(OpenApiSpecVersion.OpenApi3_1)]
+    public void GenerateSchema_SerializesNullableObjectReferenceAsOneOf(OpenApiSpecVersion version)
+    {
+        var subject = Subject(c => c.UseOneOfForNullableObjectReferences = true);
+        var repository = new SchemaRepository();
+        subject.GenerateSchema(typeof(SelfReferencingType), repository);
+        var model = Assert.IsType<OpenApiSchema>(repository.Schemas[nameof(SelfReferencingType)]);
+
+        var serialized = SerializeSchemaInDocument(model, version, nameof(SelfReferencingType));
+
+        using var json = JsonDocument.Parse(serialized);
+        var property = json.RootElement.GetProperty("components").GetProperty("schemas")
+            .GetProperty(nameof(SelfReferencingType)).GetProperty("properties").GetProperty(nameof(SelfReferencingType.Another));
+        var oneOf = property.GetProperty("oneOf");
+        Assert.Equal(2, oneOf.GetArrayLength());
+        Assert.Equal("#/components/schemas/SelfReferencingType", oneOf[0].GetProperty("$ref").GetString());
+        var nullSchema = oneOf[1];
+        Assert.Equal(JsonValueKind.Null, Assert.Single(nullSchema.GetProperty("enum").EnumerateArray()).ValueKind);
+        if (version == OpenApiSpecVersion.OpenApi3_0)
+        {
+            Assert.Equal("object", nullSchema.GetProperty("type").GetString());
+            Assert.True(nullSchema.GetProperty("nullable").GetBoolean());
+        }
+        else
+        {
+            Assert.Contains(nullSchema.GetProperty("type").EnumerateArray(), type => type.GetString() == "null");
+        }
+    }
+
     [Fact]
     public void GenerateSchema_SupportsOption_UseInlineDefinitionsForEnums()
     {
@@ -2251,7 +2320,7 @@ public class JsonSerializerSchemaGeneratorTests
         return Assert.IsType<OpenApiSchema>(propertySchema.AdditionalProperties);
     }
 
-    private static string SerializeSchemaInDocument(OpenApiSchema schema, OpenApiSpecVersion version)
+    private static string SerializeSchemaInDocument(OpenApiSchema schema, OpenApiSpecVersion version, string schemaId = "Test")
     {
         using var stringWriter = new StringWriter();
         var jsonWriter = new OpenApiJsonWriter(stringWriter);
@@ -2263,7 +2332,7 @@ public class JsonSerializerSchemaGeneratorTests
             {
                 Schemas = new Dictionary<string, IOpenApiSchema>
                 {
-                    ["Test"] = schema
+                    [schemaId] = schema
                 }
             }
         };

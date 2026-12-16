@@ -2,7 +2,10 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.OpenApi;
+using Swashbuckle.AspNetCore.Swagger;
 
 namespace Swashbuckle.AspNetCore.IntegrationTests;
 
@@ -103,6 +106,39 @@ public partial class CodeGenerationTests(ITestOutputHelper outputHelper)
                         "RequestAdapter.BaseUrl = \"file://{TempPath}\";");
                 }
             });
+    }
+
+    [Theory]
+    [InlineData(ClientGeneratorTool.Kiota, OpenApiSpecVersion.OpenApi3_0, "KiotaTests.Models")]
+    [InlineData(ClientGeneratorTool.Kiota, OpenApiSpecVersion.OpenApi3_1, "KiotaTests.Models")]
+    [InlineData(ClientGeneratorTool.NSwag, OpenApiSpecVersion.OpenApi3_0, "NSwagTests")]
+    public async Task NullableObjectReference_PreservesChildType(
+        ClientGeneratorTool tool,
+        OpenApiSpecVersion version,
+        string modelNamespace)
+    {
+        using var application = new TestApplication<MinimalAppWithNullableEnums.Program>();
+        using var configured = application.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.ConfigureSwaggerGen(options => options.UseOneOfForNullableObjectReferences())));
+        var document = configured.Services.GetRequiredService<ISwaggerProvider>().GetSwagger("v1");
+        Assert.NotNull(document.Components.Schemas["Parent"].Properties["child"].OneOf);
+
+        using var writer = new StringWriter();
+        document.SerializeAs(version, new OpenApiJsonWriter(writer));
+
+        var generator = new ClientGenerator(outputHelper);
+        using var project = await generator.GenerateFromStringAsync(tool, writer.ToString());
+
+        // A client can compile even if the generator replaced Child with an untyped value.
+        await File.WriteAllTextAsync(Path.Combine(project.Path, "Check.cs"), $$"""
+            namespace Swashbuckle.AspNetCore.IntegrationTests.{{modelNamespace}};
+
+            static class Check
+            {
+                public static Child? GetChild(Parent parent) => parent.Child;
+            }
+            """, TestContext.Current.CancellationToken);
+        await generator.CompileAsync(project.Path);
     }
 
     [Fact]
