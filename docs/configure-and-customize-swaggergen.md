@@ -765,6 +765,7 @@ In OpenAPI 3.0, adding `nullable: true` next to `allOf` cannot relax the constra
 
 Enable `options.SupportNonNullableReferenceTypes()` and `options.UseOneOfForNullableObjectReferences()` in `AddSwaggerGen`
 to describe the nullable property with `oneOf`. One alternative references `Address` and the other accepts only `null`.
+If the referenced schema already allows `null`, only the reference is included in `oneOf`.
 The shared `Address` schema stays unchanged. This option takes precedence over `UseAllOfToExtendReferenceSchemas`
 for nullable object properties and does not apply to enum references.
 

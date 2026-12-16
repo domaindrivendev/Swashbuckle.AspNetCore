@@ -1,4 +1,5 @@
-﻿using Microsoft.Extensions.DependencyInjection;
+﻿using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.SwaggerGen;
 using Xunit;
@@ -296,6 +297,52 @@ public class AnnotationsSchemaFilterTests
 
         Assert.NotEmpty(schema.Extensions);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GenerateSchema_DoesNotAddASecondNullAlternative_WhenReferencedTypeIsNullable(bool extendReferences)
+    {
+        var options = new SchemaGeneratorOptions
+        {
+            SupportNonNullableReferenceTypes = true,
+            UseAllOfToExtendReferenceSchemas = extendReferences,
+            UseOneOfForNullableObjectReferences = true,
+            SchemaFilters = [Subject()],
+        };
+        var resolver = new JsonSerializerDataContractResolver(new JsonSerializerOptions(), options);
+        var generator = new SchemaGenerator(options, resolver);
+        var repository = new SchemaRepository();
+
+        generator.GenerateSchema(typeof(AddressBook), repository);
+
+        var address = repository.Schemas[nameof(NullableAddress)];
+        Assert.Equal(JsonSchemaType.Object | JsonSchemaType.Null, address.Type);
+        var property = repository.Schemas[nameof(AddressBook)].Properties[nameof(AddressBook.Address)];
+        Assert.Equal("Mailing address", property.Description);
+        AssertNullableAddressReference(property);
+        AssertNullableAddressReference(address.Properties[nameof(NullableAddress.Parent)]);
+
+        static void AssertNullableAddressReference(IOpenApiSchema property)
+        {
+            var reference = Assert.IsType<OpenApiSchemaReference>(Assert.Single(property.OneOf));
+            Assert.Equal(nameof(NullableAddress), reference.Reference.Id);
+        }
+    }
+
+#nullable enable
+    private class AddressBook
+    {
+        [SwaggerSchema("Mailing address")]
+        public NullableAddress? Address { get; set; }
+    }
+
+    [SwaggerSchema(Nullable = true)]
+    private class NullableAddress
+    {
+        public NullableAddress? Parent { get; set; }
+    }
+#nullable restore
 
     private static SchemaFilterContext ContextForProperty(string propertyName)
         => ContextForProperty(typeof(TypeWithNullableComposedSchemas), propertyName);

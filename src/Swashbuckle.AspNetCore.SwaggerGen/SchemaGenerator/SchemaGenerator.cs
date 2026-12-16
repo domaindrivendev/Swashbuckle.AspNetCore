@@ -53,6 +53,7 @@ public class SchemaGenerator(
         var customAttributes = memberInfo.GetInlineAndMetadataAttributes();
         var requiredAttribute = customAttributes.OfType<RequiredAttribute>().FirstOrDefault();
         var nullable = dataProperty is { IsNullable: true } && requiredAttribute == null;
+        OpenApiSchema nullAlternative = null;
 
         if (schema is OpenApiSchemaReference reference)
         {
@@ -60,14 +61,8 @@ public class SchemaGenerator(
             {
                 // OpenAPI 3.0 needs a type alongside nullable. Restrict that branch to null
                 // so only the referenced schema can match an object.
-                schema = new OpenApiSchema
-                {
-                    OneOf =
-                    [
-                        reference,
-                        new OpenApiSchema { Type = JsonSchemaType.Object | JsonSchemaType.Null, Enum = [null] },
-                    ],
-                };
+                nullAlternative = new OpenApiSchema { Type = JsonSchemaType.Object | JsonSchemaType.Null, Enum = [null] };
+                schema = new OpenApiSchema { OneOf = [reference, nullAlternative] };
             }
             else if (_generatorOptions.UseAllOfToExtendReferenceSchemas)
             {
@@ -143,7 +138,32 @@ public class SchemaGenerator(
 
         ApplyFilters(schema, modelType, schemaRepository, memberInfo: memberInfo);
 
+        if (nullAlternative != null)
+        {
+            RemoveRedundantNullAlternative(schema.OneOf, nullAlternative, schemaRepository);
+        }
+
         return schema;
+    }
+
+    private static void RemoveRedundantNullAlternative(
+        IList<IOpenApiSchema> oneOf,
+        OpenApiSchema nullAlternative,
+        SchemaRepository schemaRepository)
+    {
+        if (oneOf is not [OpenApiSchemaReference { Reference.Id: { } schemaId }, _])
+        {
+            return;
+        }
+
+        // If the component already accepts null, matching both alternatives would make oneOf reject it.
+        schemaRepository.WhenDefinitionAvailable(schemaId, definition =>
+        {
+            if (definition.Type is { } type && type.HasFlag(JsonSchemaType.Null))
+            {
+                oneOf.Remove(nullAlternative);
+            }
+        });
     }
 
     private IOpenApiSchema GenerateSchemaForParameter(
