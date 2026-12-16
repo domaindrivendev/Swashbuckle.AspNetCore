@@ -1,0 +1,46 @@
+﻿{
+  "openapi": "3.0.4",
+  "info": {
+    "title": "Test API",
+    "version": "V1"
+  },
+  "paths": {
+    "/resource": {
+      "post": {
+        "tags": [
+          "FakeWithConsumesAttribute"
+        ],
+        "requestBody": {
+          "content": {
+            "application/controllerLevel": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "param": {
+                    "type": "string"
+                  }
+                }
+              },
+              "encoding": {
+                "param": {
+                  "style": "form"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    }
+  },
+  "components": { },
+  "tags": [
+    {
+      "name": "FakeWithConsumesAttribute"
+    }
+  ]
+}

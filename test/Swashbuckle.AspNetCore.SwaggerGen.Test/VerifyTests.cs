@@ -1006,6 +1006,68 @@ public partial class VerifyTests
             .UseParameters(bindingSourceId);
     }
 
+    [Theory]
+    [InlineData("Body")]
+    [InlineData("Form")]
+    public async Task ActionConsumesAttributeOverridesControllerConsumesAttribute(string bindingSourceId)
+    {
+        var subject = Subject(
+            apiDescriptions:
+            [
+                ApiDescriptionFactory.Create<FakeControllerWithConsumesAttribute>(
+                    c => nameof(c.ActionWithConsumesAttribute),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "resource",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = new BindingSource(bindingSourceId, null, false, true)
+                        }
+                    ])
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        await Verifier.Verify(ToJson(document))
+            .UseDirectory(SnapshotsDirectory)
+            .UseParameters(bindingSourceId);
+    }
+
+    [Theory]
+    [InlineData("Body")]
+    [InlineData("Form")]
+    public async Task ActionUsesControllerConsumesAttributeWhenActionHasNone(string bindingSourceId)
+    {
+        var subject = Subject(
+            apiDescriptions:
+            [
+                ApiDescriptionFactory.Create<FakeControllerWithConsumesAttribute>(
+                    c => nameof(c.ActionWithoutConsumesAttribute),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "resource",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = new BindingSource(bindingSourceId, null, false, true)
+                        }
+                    ])
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        await Verifier.Verify(ToJson(document))
+            .UseDirectory(SnapshotsDirectory)
+            .UseParameters(bindingSourceId);
+    }
+
     [Fact]
     public async Task ActionWithReturnValueAndSupportedResponseTypes()
     {
