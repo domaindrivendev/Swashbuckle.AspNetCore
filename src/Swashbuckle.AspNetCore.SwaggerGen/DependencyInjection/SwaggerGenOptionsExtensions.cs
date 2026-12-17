@@ -189,6 +189,20 @@ public static class SwaggerGenOptionsExtensions
     }
 
     /// <summary>
+    /// Generate inline enum schemas, optionally including JSON null in nullable enum values.
+    /// </summary>
+    /// <param name="swaggerGenOptions"></param>
+    /// <param name="includeNullForNullableEnums">
+    /// Include null in the enum values when the schema allows null. This can change generated client code;
+    /// enable only when your client generators support null enum values.
+    /// </param>
+    public static void UseInlineDefinitionsForEnums(this SwaggerGenOptions swaggerGenOptions, bool includeNullForNullableEnums)
+    {
+        swaggerGenOptions.UseInlineDefinitionsForEnums();
+        swaggerGenOptions.SchemaGeneratorOptions.IncludeNullForNullableEnums = includeNullForNullableEnums;
+    }
+
+    /// <summary>
     /// Provide a custom strategy for generating the unique Ids that are used to reference object Schemas
     /// </summary>
     /// <param name="swaggerGenOptions"></param>

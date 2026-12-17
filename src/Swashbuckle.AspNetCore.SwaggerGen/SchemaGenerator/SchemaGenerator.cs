@@ -794,7 +794,7 @@ public class SchemaGenerator(
         return JsonModelFactory.CreateFromJson(defaultAsJson);
     }
 
-    private static void SetNullable(OpenApiSchema schema, bool nullable)
+    private void SetNullable(OpenApiSchema schema, bool nullable)
     {
         // See https://github.com/domaindrivendev/Swashbuckle.AspNetCore/issues/3387
         // See https://github.com/domaindrivendev/Swashbuckle.AspNetCore/issues/3936
@@ -832,6 +832,14 @@ public class SchemaGenerator(
                 // does not extend to the compositions above: their members restrict which types
                 // are valid, so an absent "type" does not admit null and it must be added.
                 schema.Type |= JsonSchemaType.Null;
+
+                // Enum constrains values independently of type. This is opt-in because some
+                // client generators change the generated type when null is added to enum values.
+                if (_generatorOptions.UseInlineDefinitionsForEnums && _generatorOptions.IncludeNullForNullableEnums &&
+                    schema.Enum is { Count: > 0 } enumValues && !enumValues.Contains(null))
+                {
+                    schema.Enum = [.. enumValues, null];
+                }
             }
         }
         else if (schema.AnyOf is { Count: > 0 } anyOf)
