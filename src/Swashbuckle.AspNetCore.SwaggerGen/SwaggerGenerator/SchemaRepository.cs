@@ -5,7 +5,6 @@ namespace Swashbuckle.AspNetCore.SwaggerGen;
 public class SchemaRepository(string documentName = null)
 {
     private readonly Dictionary<Type, string> _reservedIds = [];
-    private Dictionary<string, Action<IOpenApiSchema>> _pendingReferences;
 
     public string DocumentName { get; } = documentName;
 
@@ -40,27 +39,9 @@ public class SchemaRepository(string documentName = null)
         return result;
     }
 
-    internal void WhenDefinitionAvailable(string schemaId, Action<IOpenApiSchema> action)
-    {
-        if (Schemas.TryGetValue(schemaId, out var schema))
-        {
-            action(schema);
-            return;
-        }
-
-        // Recursive references can point to a type whose schema filters have not run yet.
-        _pendingReferences ??= [];
-        _pendingReferences[schemaId] = _pendingReferences.GetValueOrDefault(schemaId) + action;
-    }
-
     public OpenApiSchemaReference AddDefinition(string schemaId, OpenApiSchema schema)
     {
         Schemas.Add(schemaId, schema);
-
-        if (_pendingReferences != null && _pendingReferences.Remove(schemaId, out var action))
-        {
-            action(schema);
-        }
 
         return new(schemaId)
         {

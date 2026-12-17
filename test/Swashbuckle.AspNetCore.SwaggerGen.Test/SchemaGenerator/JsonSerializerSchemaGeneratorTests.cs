@@ -1487,6 +1487,32 @@ public class JsonSerializerSchemaGeneratorTests
         }
     }
 
+    [Fact]
+    public void GenerateSchema_ExcludesReferenceFromNullAlternative_WhenFilterAllowsNullThroughAnyOf()
+    {
+        var subject = Subject(c =>
+        {
+            c.SupportNonNullableReferenceTypes = true;
+            c.UseOneOfForNullableObjectReferences = true;
+            c.SchemaFilters.Add(new NullableComponentFilter());
+        });
+        var repository = new SchemaRepository();
+
+        subject.GenerateSchema(typeof(TypeWithObjectReferences), repository);
+
+        var component = repository.Schemas[nameof(ComplexType)];
+        Assert.Null(component.Type);
+        Assert.Contains(component.AnyOf, item => item.Type == JsonSchemaType.Null);
+        var property = repository.Schemas[nameof(TypeWithObjectReferences)].Properties[nameof(TypeWithObjectReferences.Secondary)];
+        Assert.Collection(property.OneOf,
+            item => Assert.Equal(nameof(ComplexType), Assert.IsType<OpenApiSchemaReference>(item).Reference.Id),
+            item =>
+            {
+                Assert.Null(Assert.Single(item.Enum));
+                Assert.Equal(nameof(ComplexType), Assert.IsType<OpenApiSchemaReference>(item.Not).Reference.Id);
+            });
+    }
+
     [Theory]
     [InlineData(OpenApiSpecVersion.OpenApi3_0)]
     [InlineData(OpenApiSpecVersion.OpenApi3_1)]
@@ -1506,6 +1532,7 @@ public class JsonSerializerSchemaGeneratorTests
         Assert.Equal(2, oneOf.GetArrayLength());
         Assert.Equal("#/components/schemas/SelfReferencingType", oneOf[0].GetProperty("$ref").GetString());
         var nullSchema = oneOf[1];
+        Assert.Equal("#/components/schemas/SelfReferencingType", nullSchema.GetProperty("not").GetProperty("$ref").GetString());
         Assert.Equal(JsonValueKind.Null, Assert.Single(nullSchema.GetProperty("enum").EnumerateArray()).ValueKind);
         if (version == OpenApiSpecVersion.OpenApi3_0)
         {
@@ -2340,5 +2367,21 @@ public class JsonSerializerSchemaGeneratorTests
         document.SerializeAs(version, jsonWriter);
 
         return stringWriter.ToString();
+    }
+
+    private sealed class NullableComponentFilter : ISchemaFilter
+    {
+        public void Apply(IOpenApiSchema schema, SchemaFilterContext context)
+        {
+            if (context.Type == typeof(ComplexType) && context.MemberInfo == null && schema is OpenApiSchema component)
+            {
+                component.Type = null;
+                component.AnyOf =
+                [
+                    new OpenApiSchema { Type = JsonSchemaType.Object },
+                    new OpenApiSchema { Type = JsonSchemaType.Null },
+                ];
+            }
+        }
     }
 }

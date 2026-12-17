@@ -301,11 +301,47 @@ public class AnnotationsSchemaFilterTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void GenerateSchema_DoesNotAddASecondNullAlternative_WhenReferencedTypeIsNullable(bool extendReferences)
+    public void GenerateSchema_KeepsNullableReferenceAlternativesDisjoint_WhenReferencedTypeIsNullable(bool extendReferences)
+    {
+        var repository = GenerateAddressBook(extendReferences);
+
+        var address = repository.Schemas[nameof(NullableAddress)];
+        Assert.Equal(JsonSchemaType.Object | JsonSchemaType.Null, address.Type);
+        var property = repository.Schemas[nameof(AddressBook)].Properties[nameof(AddressBook.Address)];
+        Assert.Equal("Mailing address", property.Description);
+        AssertNullableAddressReference(property);
+        AssertNullableAddressReference(address.Properties[nameof(NullableAddress.Parent)]);
+    }
+
+    [Fact]
+    public void GenerateSchema_KeepsNullAlternative_WhenInheritedComponentRejectsNull()
+    {
+        var repository = GenerateAddressBook(extendReferences: false, useInheritance: true);
+
+        var address = repository.Schemas[nameof(NullableAddress)];
+        Assert.NotEmpty(address.AllOf);
+        Assert.Contains(address.AllOf, schema => schema.Type == JsonSchemaType.Object);
+        AssertNullableAddressReference(repository.Schemas[nameof(AddressBook)].Properties[nameof(AddressBook.Address)]);
+    }
+
+    private static void AssertNullableAddressReference(IOpenApiSchema property)
+    {
+        Assert.Collection(property.OneOf,
+            item => Assert.Equal(nameof(NullableAddress), Assert.IsType<OpenApiSchemaReference>(item).Reference.Id),
+            item =>
+            {
+                Assert.Equal(JsonSchemaType.Object | JsonSchemaType.Null, item.Type);
+                Assert.Null(Assert.Single(item.Enum));
+                Assert.Equal(nameof(NullableAddress), Assert.IsType<OpenApiSchemaReference>(item.Not).Reference.Id);
+            });
+    }
+
+    private static SchemaRepository GenerateAddressBook(bool extendReferences, bool useInheritance = false)
     {
         var options = new SchemaGeneratorOptions
         {
             SupportNonNullableReferenceTypes = true,
+            UseAllOfForInheritance = useInheritance,
             UseAllOfToExtendReferenceSchemas = extendReferences,
             UseOneOfForNullableObjectReferences = true,
             SchemaFilters = [Subject()],
@@ -315,19 +351,7 @@ public class AnnotationsSchemaFilterTests
         var repository = new SchemaRepository();
 
         generator.GenerateSchema(typeof(AddressBook), repository);
-
-        var address = repository.Schemas[nameof(NullableAddress)];
-        Assert.Equal(JsonSchemaType.Object | JsonSchemaType.Null, address.Type);
-        var property = repository.Schemas[nameof(AddressBook)].Properties[nameof(AddressBook.Address)];
-        Assert.Equal("Mailing address", property.Description);
-        AssertNullableAddressReference(property);
-        AssertNullableAddressReference(address.Properties[nameof(NullableAddress.Parent)]);
-
-        static void AssertNullableAddressReference(IOpenApiSchema property)
-        {
-            var reference = Assert.IsType<OpenApiSchemaReference>(Assert.Single(property.OneOf));
-            Assert.Equal(nameof(NullableAddress), reference.Reference.Id);
-        }
+        return repository;
     }
 
 #nullable enable
@@ -337,8 +361,12 @@ public class AnnotationsSchemaFilterTests
         public NullableAddress? Address { get; set; }
     }
 
+    private class AddressBase
+    {
+    }
+
     [SwaggerSchema(Nullable = true)]
-    private class NullableAddress
+    private class NullableAddress : AddressBase
     {
         public NullableAddress? Parent { get; set; }
     }
