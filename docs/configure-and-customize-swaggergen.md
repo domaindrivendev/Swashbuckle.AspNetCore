@@ -763,11 +763,18 @@ application uses:
 When a model has both `Address` and `Address?` properties, only the latter should accept `null`.
 In OpenAPI 3.0, adding `nullable: true` next to `allOf` cannot relax the constraints of the referenced schema.
 
-Enable `options.SupportNonNullableReferenceTypes()` and `options.UseOneOfForNullableObjectReferences()` in `AddSwaggerGen`
-to describe the nullable property with `oneOf`. The first alternative references `Address`.
+Enable `options.UseOneOfForNullableObjectReferences()` in `AddSwaggerGen` to describe nullable object properties
+with `oneOf`. Enable `options.SupportNonNullableReferenceTypes()` to distinguish `Address` from `Address?`.
+If neither this setting nor `NonNullableReferenceTypesAsRequired()` is enabled, both properties are treated
+as nullable by default. A property marked with `[Required]` is excluded.
+
+In OpenAPI 3.x, the first alternative references `Address`.
 The second uses `enum: [null]` and `not` with the same reference so it matches `null` only when `Address` rejects it.
-The shared `Address` schema stays unchanged. This option takes precedence over `UseAllOfToExtendReferenceSchemas`
-for nullable object properties and does not apply to enum references.
+Swagger 2.0 uses `allOf` with the reference and `x-nullable: true` on the property.
+
+This option takes precedence over `UseAllOfToExtendReferenceSchemas()` for direct references to objects in model
+properties. It leaves the shared schema, enum references, list items (`List<Address?>`), dictionary values
+(`Dictionary<string, Address?>`) and nullable return types unchanged.
 
 ## Override Schema for Specific Types
 

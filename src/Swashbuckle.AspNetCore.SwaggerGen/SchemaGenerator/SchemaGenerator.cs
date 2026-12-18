@@ -58,21 +58,7 @@ public class SchemaGenerator(
         {
             if (_generatorOptions.UseOneOfForNullableObjectReferences && nullable && dataContract.DataType == DataType.Object)
             {
-                // OpenAPI 3.0 needs a type alongside nullable. The enum limits the second
-                // alternative to null, and "not" excludes it if the reference already accepts null.
-                schema = new OpenApiSchema
-                {
-                    OneOf =
-                    [
-                        reference,
-                        new OpenApiSchema
-                        {
-                            Type = JsonSchemaType.Object | JsonSchemaType.Null,
-                            Enum = [null],
-                            Not = reference,
-                        },
-                    ],
-                };
+                schema = new NullableObjectReferenceSchema(reference);
             }
             else if (_generatorOptions.UseAllOfToExtendReferenceSchemas)
             {
@@ -550,7 +536,9 @@ public class SchemaGenerator(
             GetDiscriminatorName(dataContract) != null &&
             IsBaseTypeWithKnownTypesDefined(dataContract, out _)
             ? new DefaultMappingDiscriminatorSchema()
-            : new OpenApiSchema();
+            : _generatorOptions.UseOneOfForNullableObjectReferences
+                ? new ObjectSchema()
+                : new OpenApiSchema();
 
         schema.Type = JsonSchemaTypes.Object;
         schema.Properties = new Dictionary<string, IOpenApiSchema>();

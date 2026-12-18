@@ -1488,6 +1488,20 @@ public class JsonSerializerSchemaGeneratorTests
     }
 
     [Fact]
+    public void GenerateSchema_UsesOneOfForBothObjectReferences_WhenNullableAnnotationsAreIgnored()
+    {
+        var subject = Subject(c => c.UseOneOfForNullableObjectReferences = true);
+        var repository = new SchemaRepository();
+
+        subject.GenerateSchema(typeof(TypeWithObjectReferences), repository);
+
+        var properties = repository.Schemas[nameof(TypeWithObjectReferences)].Properties;
+        Assert.NotNull(properties[nameof(TypeWithObjectReferences.Primary)].OneOf);
+        Assert.NotNull(properties[nameof(TypeWithObjectReferences.Secondary)].OneOf);
+        Assert.IsType<OpenApiSchemaReference>(properties[nameof(TypeWithObjectReferences.Validated)]);
+    }
+
+    [Fact]
     public void GenerateSchema_ExcludesReferenceFromNullAlternative_WhenFilterAllowsNullThroughAnyOf()
     {
         var subject = Subject(c =>
@@ -1514,20 +1528,53 @@ public class JsonSerializerSchemaGeneratorTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GenerateSchema_PreservesNullableObjectReference_ForSwagger2_0(bool extendReferences)
+    {
+        var subject = Subject(c =>
+        {
+            c.UseOneOfForNullableObjectReferences = true;
+            c.UseAllOfToExtendReferenceSchemas = extendReferences;
+        });
+        var repository = new SchemaRepository();
+        subject.GenerateSchema(typeof(SelfReferencingType), repository);
+        var model = Assert.IsAssignableFrom<OpenApiSchema>(repository.Schemas[nameof(SelfReferencingType)]);
+
+        var original = SerializeSchemaInDocument(model, OpenApiSpecVersion.OpenApi3_1, nameof(SelfReferencingType));
+        var serialized = SerializeSchemaInDocument(model, OpenApiSpecVersion.OpenApi2_0, nameof(SelfReferencingType));
+
+        using var json = JsonDocument.Parse(serialized);
+        var definition = json.RootElement.GetProperty("definitions").GetProperty(nameof(SelfReferencingType));
+        var property = definition.GetProperty("properties").GetProperty(nameof(SelfReferencingType.Another));
+        var reference = Assert.Single(property.GetProperty("allOf").EnumerateArray());
+        Assert.Equal("#/definitions/SelfReferencingType", reference.GetProperty("$ref").GetString());
+        Assert.True(property.GetProperty("x-nullable").GetBoolean());
+        Assert.False(property.TryGetProperty("type", out _));
+        Assert.False(property.TryGetProperty("oneOf", out _));
+        Assert.False(property.TryGetProperty("not", out _));
+        Assert.False(definition.TryGetProperty("x-nullable", out _));
+        Assert.Equal(original, SerializeSchemaInDocument(model, OpenApiSpecVersion.OpenApi3_1, nameof(SelfReferencingType)));
+    }
+
+    [Theory]
     [InlineData(OpenApiSpecVersion.OpenApi3_0)]
     [InlineData(OpenApiSpecVersion.OpenApi3_1)]
+    [InlineData(OpenApiSpecVersion.OpenApi3_2)]
     public void GenerateSchema_SerializesNullableObjectReferenceAsOneOf(OpenApiSpecVersion version)
     {
         var subject = Subject(c => c.UseOneOfForNullableObjectReferences = true);
         var repository = new SchemaRepository();
         subject.GenerateSchema(typeof(SelfReferencingType), repository);
-        var model = Assert.IsType<OpenApiSchema>(repository.Schemas[nameof(SelfReferencingType)]);
+        var model = Assert.IsAssignableFrom<OpenApiSchema>(repository.Schemas[nameof(SelfReferencingType)]);
 
         var serialized = SerializeSchemaInDocument(model, version, nameof(SelfReferencingType));
 
         using var json = JsonDocument.Parse(serialized);
         var property = json.RootElement.GetProperty("components").GetProperty("schemas")
             .GetProperty(nameof(SelfReferencingType)).GetProperty("properties").GetProperty(nameof(SelfReferencingType.Another));
+        Assert.False(property.TryGetProperty("x-nullable", out _));
+        Assert.False(property.TryGetProperty("type", out _));
         var oneOf = property.GetProperty("oneOf");
         Assert.Equal(2, oneOf.GetArrayLength());
         Assert.Equal("#/components/schemas/SelfReferencingType", oneOf[0].GetProperty("$ref").GetString());

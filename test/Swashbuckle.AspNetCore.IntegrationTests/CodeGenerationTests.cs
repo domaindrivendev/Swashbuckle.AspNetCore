@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.OpenApi;
+using Newtonsoft.Json;
 using Swashbuckle.AspNetCore.Swagger;
 
 namespace Swashbuckle.AspNetCore.IntegrationTests;
@@ -109,9 +110,12 @@ public partial class CodeGenerationTests(ITestOutputHelper outputHelper)
     }
 
     [Theory]
+    [InlineData(ClientGeneratorTool.Kiota, OpenApiSpecVersion.OpenApi2_0, "KiotaTests.Models")]
     [InlineData(ClientGeneratorTool.Kiota, OpenApiSpecVersion.OpenApi3_0, "KiotaTests.Models")]
     [InlineData(ClientGeneratorTool.Kiota, OpenApiSpecVersion.OpenApi3_1, "KiotaTests.Models")]
+    [InlineData(ClientGeneratorTool.NSwag, OpenApiSpecVersion.OpenApi2_0, "NSwagTests")]
     [InlineData(ClientGeneratorTool.NSwag, OpenApiSpecVersion.OpenApi3_0, "NSwagTests")]
+    [InlineData(ClientGeneratorTool.NSwag, OpenApiSpecVersion.OpenApi3_1, "NSwagTests")]
     public async Task NullableObjectReference_PreservesChildType(
         ClientGeneratorTool tool,
         OpenApiSpecVersion version,
@@ -121,7 +125,11 @@ public partial class CodeGenerationTests(ITestOutputHelper outputHelper)
         using var configured = application.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
             services.ConfigureSwaggerGen(options => options.UseOneOfForNullableObjectReferences())));
         var document = configured.Services.GetRequiredService<ISwaggerProvider>().GetSwagger("v1");
-        Assert.NotNull(document.Components.Schemas["Parent"].Properties["child"].OneOf);
+        var parent = document.Components.Schemas["Parent"];
+        Assert.NotNull(parent.Properties["child"].OneOf);
+
+        // A required property must be present, but its value can still be null.
+        parent.Required.Add("child");
 
         using var writer = new StringWriter();
         document.SerializeAs(version, new OpenApiJsonWriter(writer));
@@ -136,9 +144,20 @@ public partial class CodeGenerationTests(ITestOutputHelper outputHelper)
             static class Check
             {
                 public static Child? GetChild(Parent parent) => parent.Child;
+                public static void SetChild(Parent parent, Child child) => parent.Child = child;
             }
             """, TestContext.Current.CancellationToken);
         await generator.CompileAsync(project.Path);
+
+        if (tool == ClientGeneratorTool.NSwag)
+        {
+            var path = Assert.Single(Directory.EnumerateFiles(
+                Path.Combine(project.Path, "bin"), "GeneratedOpenApiClient.dll", SearchOption.AllDirectories));
+            var assembly = Assembly.Load(await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
+            var type = assembly.GetType($"Swashbuckle.AspNetCore.IntegrationTests.{modelNamespace}.Parent", throwOnError: true);
+            Assert.NotNull(JsonConvert.DeserializeObject("""{"child":null}""", type));
+            Assert.Throws<JsonSerializationException>(() => JsonConvert.DeserializeObject("{}", type));
+        }
     }
 
     [Fact]
