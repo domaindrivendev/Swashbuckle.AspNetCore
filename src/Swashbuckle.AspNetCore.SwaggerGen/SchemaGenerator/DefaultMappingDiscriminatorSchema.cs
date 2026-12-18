@@ -9,19 +9,9 @@ namespace Swashbuckle.AspNetCore.SwaggerGen;
 /// The discriminator property may only be optional if the discriminator has a default mapping, which is
 /// only supported by OpenAPI 3.2, so the property is required when serializing earlier versions.
 /// </remarks>
-internal sealed class DefaultMappingDiscriminatorSchema : OpenApiSchema
+internal sealed class DefaultMappingDiscriminatorSchema : ObjectSchema
 {
-    public override void SerializeAsV2(IOpenApiWriter writer)
-    {
-        if (TryRequireDiscriminator(out var schema))
-        {
-            schema.SerializeAsV2(writer);
-        }
-        else
-        {
-            base.SerializeAsV2(writer);
-        }
-    }
+    protected override OpenApiSchema CreateSwagger2Copy() => TryRequireDiscriminator(out var schema) ? schema : null;
 
     public override void SerializeAsV3(IOpenApiWriter writer)
     {

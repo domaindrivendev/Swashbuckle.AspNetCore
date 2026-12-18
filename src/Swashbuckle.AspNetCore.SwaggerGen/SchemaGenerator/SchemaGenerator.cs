@@ -50,16 +50,22 @@ public class SchemaGenerator(
             ? GeneratePolymorphicSchema(dataContract, schemaRepository, knownTypesDataContracts)
             : GenerateConcreteSchema(dataContract, schemaRepository);
 
+        var customAttributes = memberInfo.GetInlineAndMetadataAttributes();
+        var requiredAttribute = customAttributes.OfType<RequiredAttribute>().FirstOrDefault();
+        var nullable = dataProperty is { IsNullable: true } && requiredAttribute == null;
+
         if (schema is OpenApiSchemaReference reference)
         {
-            if (_generatorOptions.UseAllOfToExtendReferenceSchemas)
+            if (_generatorOptions.UseOneOfForNullableObjectReferences && nullable && dataContract.DataType == DataType.Object)
+            {
+                schema = new NullableObjectReferenceSchema(reference);
+            }
+            else if (_generatorOptions.UseAllOfToExtendReferenceSchemas)
             {
                 schema = new OpenApiSchema() { AllOf = [reference] };
             }
             else
             {
-                var customAttributes = memberInfo.GetInlineAndMetadataAttributes();
-
                 var defaultValueAttribute = customAttributes.OfType<DefaultValueAttribute>().FirstOrDefault();
                 if (defaultValueAttribute != null)
                 {
@@ -76,18 +82,13 @@ public class SchemaGenerator(
 
         if (schema is OpenApiSchema concrete)
         {
-            var customAttributes = memberInfo.GetInlineAndMetadataAttributes();
-
             // Nullable, ReadOnly & WriteOnly are only relevant for Schema "properties" (i.e. where dataProperty is non-null)
             if (dataProperty != null)
             {
-                var requiredAttribute = customAttributes.OfType<RequiredAttribute>().FirstOrDefault();
-
                 // "nullable" cannot be used without "type", however this was added in a patch
                 // change to OpenAPI 3.0 which would cause compatibility issues for existing users
                 // if it were changed, so this is intentionally not compliant with the OpenAPI specification.
                 // See https://github.com/domaindrivendev/Swashbuckle.AspNetCore/issues/3683#issuecomment-3593065197.
-                var nullable = IsNullable(requiredAttribute, dataProperty, memberInfo);
                 SetNullable(concrete, nullable);
 
                 concrete.ReadOnly = dataProperty.IsReadOnly;
@@ -134,11 +135,6 @@ public class SchemaGenerator(
         ApplyFilters(schema, modelType, schemaRepository, memberInfo: memberInfo);
 
         return schema;
-    }
-
-    private bool IsNullable(RequiredAttribute requiredAttribute, DataProperty dataProperty, MemberInfo memberInfo)
-    {
-        return dataProperty.IsNullable && requiredAttribute == null;
     }
 
     private IOpenApiSchema GenerateSchemaForParameter(
@@ -540,7 +536,9 @@ public class SchemaGenerator(
             GetDiscriminatorName(dataContract) != null &&
             IsBaseTypeWithKnownTypesDefined(dataContract, out _)
             ? new DefaultMappingDiscriminatorSchema()
-            : new OpenApiSchema();
+            : _generatorOptions.UseOneOfForNullableObjectReferences
+                ? new ObjectSchema()
+                : new OpenApiSchema();
 
         schema.Type = JsonSchemaTypes.Object;
         schema.Properties = new Dictionary<string, IOpenApiSchema>();

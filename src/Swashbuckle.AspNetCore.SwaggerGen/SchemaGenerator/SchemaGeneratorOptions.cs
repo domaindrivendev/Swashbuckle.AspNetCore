@@ -47,6 +47,8 @@ public class SchemaGeneratorOptions
 
     public bool UseAllOfToExtendReferenceSchemas { get; set; }
 
+    public bool UseOneOfForNullableObjectReferences { get; set; }
+
     public bool SupportNonNullableReferenceTypes { get; set; }
 
     public bool NonNullableReferenceTypesAsRequired { get; set; }
