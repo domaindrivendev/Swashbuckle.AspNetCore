@@ -320,6 +320,7 @@ public class AnnotationsSchemaFilterTests
 
         var address = repository.Schemas[nameof(NullableAddress)];
         Assert.NotEmpty(address.AllOf);
+        Assert.Equal(JsonSchemaType.Object | JsonSchemaType.Null, address.Type);
         Assert.Contains(address.AllOf, schema => schema.Type == JsonSchemaType.Object);
         AssertNullableAddressReference(repository.Schemas[nameof(AddressBook)].Properties[nameof(AddressBook.Address)]);
     }
