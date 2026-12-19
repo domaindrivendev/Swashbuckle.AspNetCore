@@ -9,12 +9,14 @@ public class ProductExamplesOperationFilter : IOperationFilter
 {
     public void Apply(OpenApiOperation operation, OperationFilterContext context)
     {
-        if (context.MethodInfo.Name != nameof(ProductsController.GetById))
+        if (context.MethodInfo.DeclaringType != typeof(ProductsController) ||
+            context.MethodInfo.Name != nameof(ProductsController.GetById) ||
+            operation.Responses?.TryGetValue("200", out var response) != true ||
+            response?.Content?.TryGetValue("application/json", out var content) != true ||
+            content is not OpenApiMediaType mediaType)
         {
             return;
         }
-
-        var mediaType = (OpenApiMediaType)operation.Responses!["200"].Content!["application/json"];
 
         // A media type uses either Example or Examples, not both
         mediaType.Example = null;
