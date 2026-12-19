@@ -74,6 +74,65 @@ public IActionResult Post([FromBody] Product product)
 <!-- endSnippet -->
 <!-- markdownlint-enable MD031 MD033 -->
 
+OpenAPI has one response entry per status code, so two `[SwaggerResponse(200, ...)]` attributes update the same entry.
+To show several named payloads for one response in OpenAPI 3.x, add them to the response content with an
+[operation filter](configure-and-customize-swaggergen.md#operation-filters):
+
+<!-- markdownlint-disable MD031 MD033 -->
+<!-- snippet: Annotations-NamedResponseExamples -->
+<a id='snippet-Annotations-NamedResponseExamples'></a>
+```cs
+public class ProductExamplesOperationFilter : IOperationFilter
+{
+    public void Apply(OpenApiOperation operation, OperationFilterContext context)
+    {
+        if (context.MethodInfo.DeclaringType != typeof(ProductsController) ||
+            context.MethodInfo.Name != nameof(ProductsController.GetById) ||
+            operation.Responses?.TryGetValue("200", out var response) != true ||
+            response?.Content?.TryGetValue("application/json", out var content) != true ||
+            content is not OpenApiMediaType mediaType)
+        {
+            return;
+        }
+
+        // A media type uses either Example or Examples, not both
+        mediaType.Example = null;
+        mediaType.Examples ??= new Dictionary<string, IOpenApiExample>();
+
+        mediaType.Examples["Laptop"] = new OpenApiExample
+        {
+            Value = new JsonObject { ["id"] = 1, ["description"] = "Laptop" }
+        };
+        mediaType.Examples["Phone"] = new OpenApiExample
+        {
+            Value = new JsonObject { ["id"] = 2, ["description"] = "Phone" }
+        };
+    }
+}
+```
+<sup><a href='/test/WebSites/DocumentationSnippets/ProductExamplesOperationFilter.cs#L7-L35' title='Snippet source file'>snippet source</a> | <a href='#snippet-Annotations-NamedResponseExamples' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+<!-- markdownlint-enable MD031 MD033 -->
+
+Register the filter after `EnableAnnotations()`:
+
+<!-- markdownlint-disable MD031 MD033 -->
+<!-- snippet: Annotations-ConfigureNamedResponseExamples -->
+<a id='snippet-Annotations-ConfigureNamedResponseExamples'></a>
+```cs
+services.AddSwaggerGen(options =>
+{
+    options.EnableAnnotations();
+    options.OperationFilter<ProductExamplesOperationFilter>();
+});
+```
+<sup><a href='/test/WebSites/DocumentationSnippets/IServiceCollectionExtensions.cs#L275-L281' title='Snippet source file'>snippet source</a> | <a href='#snippet-Annotations-ConfigureNamedResponseExamples' title='Start of snippet'>anchor</a></sup>
+<!-- endSnippet -->
+<!-- markdownlint-enable MD031 MD033 -->
+
+Parameter examples are defined separately. Using the same name in both places does not link them.
+See the [OpenAPI example with two named response payloads](https://spec.openapis.org/oas/v3.1.1.html#media-type-examples-0).
+
 ## Enrich Parameter Metadata
 
 You can annotate path, query or header-bound parameters or properties (i.e. decorated with `[FromRoute]`, `[FromQuery]`
