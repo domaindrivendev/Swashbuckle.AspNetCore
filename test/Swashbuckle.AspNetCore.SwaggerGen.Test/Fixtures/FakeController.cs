@@ -213,3 +213,14 @@ public class FakeController
     public void ActionWithFromQuerySameTypeHiddenPropertyModel([FromQuery] QueryModelWithHiddenPropertyOfSameType query)
     { }
 }
+
+[Consumes("application/controllerLevel")]
+public class FakeControllerWithConsumesAttribute
+{
+    [Consumes("application/actionLevel")]
+    public void ActionWithConsumesAttribute(string param)
+    { }
+
+    public void ActionWithoutConsumesAttribute(string param)
+    { }
+}
