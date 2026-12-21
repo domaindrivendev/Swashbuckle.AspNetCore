@@ -106,6 +106,18 @@ public class FakeController
     public void ActionWithConsumesAttribute(string param)
     { }
 
+    [Consumes("application/json")]
+    public void ActionConsumingJsonBody([FromBody] string param)
+    { }
+
+    [Consumes("application/json")]
+    public void ActionConsumingJsonBodyWithInt([FromBody] int param)
+    { }
+
+    [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
+    public void ActionConsumingForm([FromForm] string param)
+    { }
+
     public int ActionWithReturnValue()
     {
         throw new NotImplementedException();

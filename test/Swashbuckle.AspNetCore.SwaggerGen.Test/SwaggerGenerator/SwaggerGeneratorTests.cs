@@ -1738,6 +1738,189 @@ public class SwaggerGeneratorTests
     }
 
     [Fact]
+    public void GetSwagger_MergesRequestBodyContent_WhenActionsAreDisambiguatedByConsumesAttribute()
+    {
+        var subject = Subject(
+            apiDescriptions:
+            [
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionConsumingForm),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "form",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = BindingSource.Form,
+                        }
+                    ]),
+
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionConsumingJsonBody),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "form",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = BindingSource.Body,
+                        }
+                    ]),
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/form"].Operations[HttpMethod.Post];
+        Assert.NotNull(operation.RequestBody);
+        Assert.Equal(
+            ["application/x-www-form-urlencoded", "multipart/form-data", "application/json"],
+            operation.RequestBody.Content.Keys);
+        Assert.NotNull(operation.RequestBody.Content["application/x-www-form-urlencoded"].Schema);
+        Assert.NotNull(operation.RequestBody.Content["multipart/form-data"].Schema);
+        Assert.NotNull(operation.RequestBody.Content["application/json"].Schema);
+    }
+
+    [Fact]
+    public async Task GetSwaggerAsync_MergesRequestBodyContent_WhenActionsAreDisambiguatedByConsumesAttribute()
+    {
+        var subject = Subject(
+            apiDescriptions:
+            [
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionConsumingForm),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "form",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = BindingSource.Form,
+                        }
+                    ]),
+
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionConsumingJsonBody),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "form",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = BindingSource.Body,
+                        }
+                    ]),
+            ]
+        );
+
+        var document = await subject.GetSwaggerAsync("v1");
+
+        var operation = document.Paths["/form"].Operations[HttpMethod.Post];
+        Assert.NotNull(operation.RequestBody);
+        Assert.Equal(
+            ["application/x-www-form-urlencoded", "multipart/form-data", "application/json"],
+            operation.RequestBody.Content.Keys);
+    }
+
+    [Fact]
+    public void GetSwagger_ThrowsSwaggerGeneratorException_IfConsumesActionsHaveOverlappingMediaTypes()
+    {
+        var subject = Subject(
+            apiDescriptions:
+            [
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionConsumingJsonBody),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "resource",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = BindingSource.Body,
+                        }
+                    ]),
+
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionConsumingJsonBodyWithInt),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "resource",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = BindingSource.Body,
+                        }
+                    ]),
+            ]
+        );
+
+        var exception = Assert.Throws<SwaggerGeneratorException>(() => subject.GetSwagger("v1"));
+        Assert.Equal(
+            "Conflicting method/path combination \"POST resource\" for actions - " +
+            "Swashbuckle.AspNetCore.SwaggerGen.Test.FakeController.ActionConsumingJsonBody (Swashbuckle.AspNetCore.SwaggerGen.Test), " +
+            "Swashbuckle.AspNetCore.SwaggerGen.Test.FakeController.ActionConsumingJsonBodyWithInt (Swashbuckle.AspNetCore.SwaggerGen.Test). " +
+            "Actions require a unique method/path combination for Swagger/OpenAPI 2.0 and 3.0. Use ConflictingActionsResolver as a workaround or provide your own implementation of PathGroupSelector.",
+            exception.Message);
+    }
+
+    [Fact]
+    public void GetSwagger_ThrowsSwaggerGeneratorException_IfOnlyOneConflictingActionHasConsumesAttribute()
+    {
+        var subject = Subject(
+            apiDescriptions:
+            [
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionConsumingJsonBody),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "resource",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = BindingSource.Body,
+                        }
+                    ]),
+
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionWithParameter),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "resource",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = BindingSource.Body,
+                        }
+                    ]),
+            ]
+        );
+
+        var exception = Assert.Throws<SwaggerGeneratorException>(() => subject.GetSwagger("v1"));
+        Assert.Equal(
+            "Conflicting method/path combination \"POST resource\" for actions - " +
+            "Swashbuckle.AspNetCore.SwaggerGen.Test.FakeController.ActionConsumingJsonBody (Swashbuckle.AspNetCore.SwaggerGen.Test), " +
+            "Swashbuckle.AspNetCore.SwaggerGen.Test.FakeController.ActionWithParameter (Swashbuckle.AspNetCore.SwaggerGen.Test). " +
+            "Actions require a unique method/path combination for Swagger/OpenAPI 2.0 and 3.0. Use ConflictingActionsResolver as a workaround or provide your own implementation of PathGroupSelector.",
+            exception.Message);
+    }
+
+    [Fact]
     public void GetSwagger_SupportsOption_IgnoreObsoleteActions()
     {
         var subject = Subject(

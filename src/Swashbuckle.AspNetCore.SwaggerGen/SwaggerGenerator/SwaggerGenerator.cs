@@ -254,7 +254,7 @@ public class SwaggerGenerator(
             GenerateOperationsAsync);
     }
 
-    private IEnumerable<(HttpMethod, ApiDescription)> GetOperationsGroupedByMethod(
+    private IEnumerable<(HttpMethod, IReadOnlyList<ApiDescription>)> GetOperationsGroupedByMethod(
         IEnumerable<ApiDescription> apiDescriptions)
     {
         return apiDescriptions
@@ -271,9 +271,9 @@ public class SwaggerGenerator(
         var apiDescriptionsByMethod = GetOperationsGroupedByMethod(apiDescriptions);
         var operations = new Dictionary<HttpMethod, OpenApiOperation>();
 
-        foreach ((var operationType, var description) in apiDescriptionsByMethod)
+        foreach ((var operationType, var descriptions) in apiDescriptionsByMethod)
         {
-            operations.Add(operationType, GenerateOperation(document, description, schemaRepository));
+            operations.Add(operationType, GenerateOperation(document, descriptions, schemaRepository));
         }
 
         return operations;
@@ -287,24 +287,79 @@ public class SwaggerGenerator(
         var apiDescriptionsByMethod = GetOperationsGroupedByMethod(apiDescriptions);
         var operations = new Dictionary<HttpMethod, OpenApiOperation>();
 
-        foreach ((var operationType, var description) in apiDescriptionsByMethod)
+        foreach ((var operationType, var descriptions) in apiDescriptionsByMethod)
         {
-            operations.Add(operationType, await GenerateOperationAsync(document, description, schemaRepository));
+            operations.Add(operationType, await GenerateOperationAsync(document, descriptions, schemaRepository));
         }
 
         return operations;
     }
 
-    private (HttpMethod OperationType, ApiDescription ApiDescription) PrepareGenerateOperation(IGrouping<string, ApiDescription> group)
+    private OpenApiOperation GenerateOperation(
+        OpenApiDocument document,
+        IReadOnlyList<ApiDescription> apiDescriptions,
+        SchemaRepository schemaRepository)
+    {
+        OpenApiOperation operation = null;
+
+        foreach (var apiDescription in apiDescriptions)
+        {
+            var generatedOperation = GenerateOperation(document, apiDescription, schemaRepository);
+
+            if (operation is null)
+            {
+                operation = generatedOperation;
+            }
+            else
+            {
+                MergeRequestBodyContent(operation, generatedOperation);
+            }
+        }
+
+        return operation;
+    }
+
+    private async Task<OpenApiOperation> GenerateOperationAsync(
+        OpenApiDocument document,
+        IReadOnlyList<ApiDescription> apiDescriptions,
+        SchemaRepository schemaRepository)
+    {
+        OpenApiOperation operation = null;
+
+        foreach (var apiDescription in apiDescriptions)
+        {
+            var generatedOperation = await GenerateOperationAsync(document, apiDescription, schemaRepository);
+
+            if (operation is null)
+            {
+                operation = generatedOperation;
+            }
+            else
+            {
+                MergeRequestBodyContent(operation, generatedOperation);
+            }
+        }
+
+        return operation;
+    }
+
+    private (HttpMethod OperationType, IReadOnlyList<ApiDescription> ApiDescriptions) PrepareGenerateOperation(IGrouping<string, ApiDescription> group)
     {
         var httpMethod = group.Key ?? throw new SwaggerGeneratorException(string.Format(
             "Ambiguous HTTP method for action - {0}. " +
             "Actions require an explicit HttpMethod binding for Swagger/OpenAPI 3.0",
             group.First().ActionDescriptor.DisplayName));
 
-        var count = group.Count();
+        var apiDescriptions = group.ToList();
+        IReadOnlyList<ApiDescription> selectedApiDescriptions;
 
-        if (count > 1 && _options.ConflictingActionsResolver == null)
+        if (apiDescriptions.Count > 1 && CanMergeActionsByConsumedContentTypes(apiDescriptions))
+        {
+            // Actions that share a method/path but are disambiguated by [Consumes] are distinct
+            // at runtime. OpenAPI represents that as one operation with multiple requestBody content types.
+            selectedApiDescriptions = apiDescriptions;
+        }
+        else if (apiDescriptions.Count > 1 && _options.ConflictingActionsResolver == null)
         {
             throw new SwaggerGeneratorException(string.Format(
                 "Conflicting method/path combination \"{0} {1}\" for actions - {2}. " +
@@ -313,11 +368,15 @@ public class SwaggerGenerator(
                 group.First().RelativePath,
                 string.Join(", ", group.Select((p) => p.ActionDescriptor.DisplayName))));
         }
-
-        var apiDescription =
-            count > 1 ?
-            _options.ConflictingActionsResolver(group) :
-            group.Single();
+        else
+        {
+            selectedApiDescriptions =
+            [
+                apiDescriptions.Count > 1 ?
+                _options.ConflictingActionsResolver(group) :
+                apiDescriptions[0]
+            ];
+        }
 
         if (!OperationTypeMap.TryGetValue(httpMethod, out var operationType))
         {
@@ -329,7 +388,84 @@ public class SwaggerGenerator(
             operationType = new HttpMethod(httpMethod.ToUpperInvariant());
         }
 
-        return (operationType, apiDescription);
+        return (operationType, selectedApiDescriptions);
+    }
+
+    private static bool CanMergeActionsByConsumedContentTypes(IEnumerable<ApiDescription> apiDescriptions)
+    {
+        var consumedContentTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var apiDescription in apiDescriptions)
+        {
+            var contentTypes = GetExplicitConsumedContentTypes(apiDescription);
+
+            if (contentTypes.Count == 0)
+            {
+                return false;
+            }
+
+            foreach (var contentType in contentTypes)
+            {
+                if (!consumedContentTypes.Add(contentType))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static HashSet<string> GetExplicitConsumedContentTypes(ApiDescription apiDescription)
+    {
+        return
+        [
+            .. apiDescription
+                .CustomAttributes()
+                .OfType<ConsumesAttribute>()
+                .SelectMany((p) => p.ContentTypes)
+        ];
+    }
+
+    private static void MergeRequestBodyContent(OpenApiOperation target, OpenApiOperation source)
+    {
+        var sourceContent = source.RequestBody?.Content;
+
+        if (sourceContent is not { Count: > 0 })
+        {
+            return;
+        }
+
+        if (target.RequestBody is null)
+        {
+            target.RequestBody = source.RequestBody;
+            return;
+        }
+
+        var targetContent = target.RequestBody.Content;
+
+        if (targetContent is null)
+        {
+            if (target.RequestBody is OpenApiRequestBody targetRequestBody)
+            {
+                targetRequestBody.Content = sourceContent;
+            }
+
+            return;
+        }
+
+        foreach (var (contentType, mediaType) in sourceContent)
+        {
+            if (!targetContent.ContainsKey(contentType))
+            {
+                targetContent.Add(contentType, mediaType);
+            }
+        }
+
+        if (source.RequestBody.Required && target.RequestBody is OpenApiRequestBody requiredTargetRequestBody)
+        {
+            requiredTargetRequestBody.Required = true;
+        }
     }
 
     private async Task<OpenApiOperation> GenerateOperationAsync(
