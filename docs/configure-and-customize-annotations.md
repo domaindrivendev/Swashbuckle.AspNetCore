@@ -86,8 +86,9 @@ public class ProductExamplesOperationFilter : IOperationFilter
 {
     public void Apply(OpenApiOperation operation, OperationFilterContext context)
     {
-        if (context.MethodInfo.DeclaringType != typeof(ProductsController) ||
-            context.MethodInfo.Name != nameof(ProductsController.GetById) ||
+        if (context.MethodInfo is not { } methodInfo ||
+            methodInfo.DeclaringType != typeof(ProductsController) ||
+            methodInfo.Name != nameof(ProductsController.GetById) ||
             operation.Responses?.TryGetValue("200", out var response) != true ||
             response?.Content?.TryGetValue("application/json", out var content) != true ||
             content is not OpenApiMediaType mediaType)
@@ -110,7 +111,7 @@ public class ProductExamplesOperationFilter : IOperationFilter
     }
 }
 ```
-<sup><a href='/test/WebSites/DocumentationSnippets/ProductExamplesOperationFilter.cs#L7-L35' title='Snippet source file'>snippet source</a> | <a href='#snippet-Annotations-NamedResponseExamples' title='Start of snippet'>anchor</a></sup>
+<sup><a href='/test/WebSites/DocumentationSnippets/ProductExamplesOperationFilter.cs#L7-L36' title='Snippet source file'>snippet source</a> | <a href='#snippet-Annotations-NamedResponseExamples' title='Start of snippet'>anchor</a></sup>
 <!-- endSnippet -->
 <!-- markdownlint-enable MD031 MD033 -->
 

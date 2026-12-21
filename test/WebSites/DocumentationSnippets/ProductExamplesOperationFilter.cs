@@ -9,8 +9,9 @@ public class ProductExamplesOperationFilter : IOperationFilter
 {
     public void Apply(OpenApiOperation operation, OperationFilterContext context)
     {
-        if (context.MethodInfo.DeclaringType != typeof(ProductsController) ||
-            context.MethodInfo.Name != nameof(ProductsController.GetById) ||
+        if (context.MethodInfo is not { } methodInfo ||
+            methodInfo.DeclaringType != typeof(ProductsController) ||
+            methodInfo.Name != nameof(ProductsController.GetById) ||
             operation.Responses?.TryGetValue("200", out var response) != true ||
             response?.Content?.TryGetValue("application/json", out var content) != true ||
             content is not OpenApiMediaType mediaType)
