@@ -1,4 +1,6 @@
-﻿namespace Swashbuckle.AspNetCore.TestSupport;
+﻿using System.ComponentModel;
+
+namespace Swashbuckle.AspNetCore.TestSupport;
 
 public enum ByteEnum : byte
 {
@@ -37,4 +39,15 @@ public enum IntEnumWithDuplicateValues : int
     Unknown = 0,
     PreferredName = 1,
     OldNameForBackwardsCompatibility = PreferredName,
+}
+
+public enum DescribedEnum : int
+{
+    [Description("The first value")]
+    First = 1,
+
+    [Description("The second value")]
+    Second = 2,
+
+    Undescribed = 3,
 }

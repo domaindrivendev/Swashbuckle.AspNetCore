@@ -16,6 +16,40 @@ public class XmlCommentsSchemaFilter(IReadOnlyDictionary<string, XPathNavigator>
         {
             ApplyMemberTags(schema, context);
         }
+
+        ApplyEnumMemberTags(schema, context);
+    }
+
+    private void ApplyEnumMemberTags(IOpenApiSchema schema, SchemaFilterContext context)
+    {
+        if (schema is not OpenApiSchema { OneOf: { Count: > 0 } oneOf })
+        {
+            return;
+        }
+
+        var enumType = Nullable.GetUnderlyingType(context.Type) ?? context.Type;
+
+        if (!enumType.IsEnum)
+        {
+            return;
+        }
+
+        foreach (var memberSchema in oneOf.OfType<OpenApiSchema>())
+        {
+            if (memberSchema.Title is not { Length: > 0 } memberName ||
+                enumType.GetField(memberName) is not { } field)
+            {
+                continue;
+            }
+
+            var fieldMemberName = XmlCommentsNodeNameHelper.GetMemberNameForFieldOrProperty(field);
+
+            if (_xmlDocMembers.TryGetValue(fieldMemberName, out var memberNode) &&
+                memberNode.SelectFirstChild("summary") is { } summaryNode)
+            {
+                memberSchema.Description = XmlCommentsTextHelper.Humanize(summaryNode.InnerXml, _options?.XmlCommentEndOfLine);
+            }
+        }
     }
 
     private void ApplyTypeTags(IOpenApiSchema schema, SchemaFilterContext context)

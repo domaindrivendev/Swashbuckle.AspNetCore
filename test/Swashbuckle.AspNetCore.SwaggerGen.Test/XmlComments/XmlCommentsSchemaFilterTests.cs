@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using System.Xml.XPath;
 using Microsoft.OpenApi;
+using Swashbuckle.AspNetCore.TestSupport;
 
 namespace Swashbuckle.AspNetCore.SwaggerGen.Test;
 
@@ -261,6 +262,44 @@ public class XmlCommentsSchemaFilterTests
 
         // Assert
         Assert.Equal("Summary for the property's type", schema.Description);
+    }
+
+    [Fact]
+    public void Apply_SetsEnumMemberDescriptions_FromFieldSummaryTags()
+    {
+        // Arrange
+        var filter = Subject(
+            """
+            <doc>
+              <members>
+                <member name="F:Swashbuckle.AspNetCore.TestSupport.IntEnum.Value2">
+                  <summary>Summary for Value2</summary>
+                </member>
+                <member name="F:Swashbuckle.AspNetCore.TestSupport.IntEnum.Value4">
+                  <summary>Summary for Value4</summary>
+                </member>
+              </members>
+            </doc>
+            """);
+
+        var schema = new OpenApiSchema
+        {
+            OneOf =
+            [
+                new OpenApiSchema { Title = nameof(IntEnum.Value2) },
+                new OpenApiSchema { Title = nameof(IntEnum.Value4) },
+                new OpenApiSchema { Title = nameof(IntEnum.Value8) },
+            ],
+        };
+        var filterContext = new SchemaFilterContext(typeof(IntEnum), null, null);
+
+        // Act
+        filter.Apply(schema, filterContext);
+
+        // Assert
+        Assert.Equal(
+            ["Summary for Value2", "Summary for Value4", null],
+            schema.OneOf.Cast<OpenApiSchema>().Select(member => member.Description));
     }
 
     private static XmlCommentsSchemaFilter Subject()

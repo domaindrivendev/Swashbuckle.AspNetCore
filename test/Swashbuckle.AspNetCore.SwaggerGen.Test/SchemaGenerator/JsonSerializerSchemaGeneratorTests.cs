@@ -1463,6 +1463,73 @@ public class JsonSerializerSchemaGeneratorTests
     }
 
     [Fact]
+    public void GenerateSchema_SupportsOption_UseOneOfForEnums()
+    {
+        var subject = Subject(
+            configureGenerator: c =>
+            {
+                c.UseInlineDefinitionsForEnums = true;
+                c.UseOneOfForEnums = true;
+            }
+        );
+
+        var schema = subject.GenerateSchema(typeof(DescribedEnum), new SchemaRepository());
+
+        Assert.Equal(JsonSchemaTypes.Integer, schema.Type);
+        Assert.Null(schema.Enum);
+        Assert.NotNull(schema.OneOf);
+        Assert.Equal(3, schema.OneOf.Count);
+
+        var members = schema.OneOf.Cast<OpenApiSchema>().ToList();
+        Assert.Equal(["First", "Second", "Undescribed"], members.Select(member => member.Title));
+        Assert.Equal(
+            ["1", "2", "3"],
+            members.Select(member => Assert.Single(member.Enum).ToJsonString()));
+        Assert.Equal(
+            ["The first value", "The second value", null],
+            members.Select(member => member.Description));
+    }
+
+    [Fact]
+    public void GenerateSchema_SupportsOption_UseOneOfForEnums_WithDuplicateValues()
+    {
+        var subject = Subject(
+            configureGenerator: c =>
+            {
+                c.UseInlineDefinitionsForEnums = true;
+                c.UseOneOfForEnums = true;
+            }
+        );
+
+        var schema = subject.GenerateSchema(typeof(IntEnumWithDuplicateValues), new SchemaRepository());
+
+        Assert.NotNull(schema.OneOf);
+        Assert.Equal(
+            ["Unknown", "PreferredName"],
+            schema.OneOf.Cast<OpenApiSchema>().Select(member => member.Title));
+    }
+
+    [Fact]
+    public void GenerateSchema_SupportsOption_UseOneOfForEnums_WithStringValues()
+    {
+        var subject = Subject(
+            configureGenerator: c =>
+            {
+                c.UseInlineDefinitionsForEnums = true;
+                c.UseOneOfForEnums = true;
+            }
+        );
+
+        var schema = subject.GenerateSchema(typeof(JsonConverterAnnotatedEnum), new SchemaRepository());
+
+        Assert.Equal(JsonSchemaTypes.String, schema.Type);
+        Assert.NotNull(schema.OneOf);
+        Assert.Equal(
+            ["\"Value1\"", "\"Value2\"", "\"X\""],
+            schema.OneOf.Cast<OpenApiSchema>().Select(member => Assert.Single(member.Enum).ToJsonString()));
+    }
+
+    [Fact]
     public void TypeWithNullableContextAnnotated_IsAnnotated()
     {
         // This is a sanity check to ensure that TypeWithNullableContextAnnotated

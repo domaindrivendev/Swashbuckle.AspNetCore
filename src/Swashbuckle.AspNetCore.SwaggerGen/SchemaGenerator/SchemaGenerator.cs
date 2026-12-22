@@ -456,7 +456,7 @@ public class SchemaGenerator(
             (modelType.IsConstructedGenericType && _generatorOptions.CustomTypeMappings.TryGetValue(modelType.GetGenericTypeDefinition(), out schemaFactory));
     }
 
-    private static OpenApiSchema CreatePrimitiveSchema(DataContract dataContract)
+    private OpenApiSchema CreatePrimitiveSchema(DataContract dataContract)
     {
         var schema = new OpenApiSchema
         {
@@ -478,10 +478,33 @@ public class SchemaGenerator(
                 enumValues = enumValues.Append(null);
             }*/
 
-            schema.Enum = [.. enumValues
-                .Select(value => dataContract.JsonConverter(value))
-                .Distinct()
-                .Select(JsonModelFactory.CreateFromJson)];
+            if (_generatorOptions.UseOneOfForEnums)
+            {
+                // Use the annotated enumerations pattern from OpenAPI 3.1 so that each
+                // member can carry its own title and description.
+                // See https://spec.openapis.org/oas/v3.1.1.html#annotated-enumerations
+                schema.OneOf =
+                [
+                    .. underlyingType
+                        .GetFields(BindingFlags.Public | BindingFlags.Static)
+                        .GroupBy(field => dataContract.JsonConverter(field.GetValue(null)))
+                        .Select(group => (IOpenApiSchema)new OpenApiSchema
+                        {
+                            Enum = [JsonModelFactory.CreateFromJson(group.Key)],
+                            Title = group.First().Name,
+                            Description = group
+                                .Select(field => field.GetCustomAttribute<DescriptionAttribute>()?.Description)
+                                .FirstOrDefault(description => !string.IsNullOrEmpty(description)),
+                        }),
+                ];
+            }
+            else
+            {
+                schema.Enum = [.. enumValues
+                    .Select(value => dataContract.JsonConverter(value))
+                    .Distinct()
+                    .Select(JsonModelFactory.CreateFromJson)];
+            }
         }
 
         return schema;
