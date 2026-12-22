@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
+using Microsoft.Net.Http.Headers;
 using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.Annotations;
 using Swashbuckle.AspNetCore.Swagger;
@@ -254,7 +255,7 @@ public class SwaggerGenerator(
             GenerateOperationsAsync);
     }
 
-    private IEnumerable<(HttpMethod, ApiDescription)> GetOperationsGroupedByMethod(
+    private IEnumerable<(HttpMethod, IReadOnlyList<ApiDescription>)> GetOperationsGroupedByMethod(
         IEnumerable<ApiDescription> apiDescriptions)
     {
         return apiDescriptions
@@ -271,9 +272,9 @@ public class SwaggerGenerator(
         var apiDescriptionsByMethod = GetOperationsGroupedByMethod(apiDescriptions);
         var operations = new Dictionary<HttpMethod, OpenApiOperation>();
 
-        foreach ((var operationType, var description) in apiDescriptionsByMethod)
+        foreach ((var operationType, var descriptions) in apiDescriptionsByMethod)
         {
-            operations.Add(operationType, GenerateOperation(document, description, schemaRepository));
+            operations.Add(operationType, GenerateOperation(document, descriptions, schemaRepository));
         }
 
         return operations;
@@ -287,24 +288,86 @@ public class SwaggerGenerator(
         var apiDescriptionsByMethod = GetOperationsGroupedByMethod(apiDescriptions);
         var operations = new Dictionary<HttpMethod, OpenApiOperation>();
 
-        foreach ((var operationType, var description) in apiDescriptionsByMethod)
+        foreach ((var operationType, var descriptions) in apiDescriptionsByMethod)
         {
-            operations.Add(operationType, await GenerateOperationAsync(document, description, schemaRepository));
+            operations.Add(operationType, await GenerateOperationAsync(document, descriptions, schemaRepository));
         }
 
         return operations;
     }
 
-    private (HttpMethod OperationType, ApiDescription ApiDescription) PrepareGenerateOperation(IGrouping<string, ApiDescription> group)
+    private OpenApiOperation GenerateOperation(
+        OpenApiDocument document,
+        IReadOnlyList<ApiDescription> apiDescriptions,
+        SchemaRepository schemaRepository)
+    {
+        OpenApiOperation operation = null;
+
+        foreach (var apiDescription in apiDescriptions)
+        {
+            var generatedOperation = GenerateOperation(document, apiDescription, schemaRepository);
+
+            if (operation is null)
+            {
+                operation = generatedOperation;
+            }
+            else
+            {
+                MergeOperations(operation, generatedOperation);
+            }
+        }
+
+        return operation;
+    }
+
+    private async Task<OpenApiOperation> GenerateOperationAsync(
+        OpenApiDocument document,
+        IReadOnlyList<ApiDescription> apiDescriptions,
+        SchemaRepository schemaRepository)
+    {
+        OpenApiOperation operation = null;
+
+        foreach (var apiDescription in apiDescriptions)
+        {
+            var generatedOperation = await GenerateOperationAsync(document, apiDescription, schemaRepository);
+
+            if (operation is null)
+            {
+                operation = generatedOperation;
+            }
+            else
+            {
+                MergeOperations(operation, generatedOperation);
+            }
+        }
+
+        return operation;
+    }
+
+    private (HttpMethod OperationType, IReadOnlyList<ApiDescription> ApiDescriptions) PrepareGenerateOperation(IGrouping<string, ApiDescription> group)
     {
         var httpMethod = group.Key ?? throw new SwaggerGeneratorException(string.Format(
             "Ambiguous HTTP method for action - {0}. " +
             "Actions require an explicit HttpMethod binding for Swagger/OpenAPI 3.0",
             group.First().ActionDescriptor.DisplayName));
 
-        var count = group.Count();
+        var apiDescriptions = group.ToList();
+        IReadOnlyList<ApiDescription> selectedApiDescriptions;
 
-        if (count > 1 && _options.ConflictingActionsResolver == null)
+        if (apiDescriptions.Count > 1 && _options.ConflictingActionsResolver != null)
+        {
+            selectedApiDescriptions =
+            [
+                _options.ConflictingActionsResolver(group)
+            ];
+        }
+        else if (apiDescriptions.Count > 1 && CanMergeActionsByConsumedContentTypes(apiDescriptions))
+        {
+            // Actions that share a method/path but are disambiguated by [Consumes] are distinct
+            // at runtime. OpenAPI represents that as one operation with multiple requestBody content types.
+            selectedApiDescriptions = apiDescriptions;
+        }
+        else if (apiDescriptions.Count > 1)
         {
             throw new SwaggerGeneratorException(string.Format(
                 "Conflicting method/path combination \"{0} {1}\" for actions - {2}. " +
@@ -313,11 +376,10 @@ public class SwaggerGenerator(
                 group.First().RelativePath,
                 string.Join(", ", group.Select((p) => p.ActionDescriptor.DisplayName))));
         }
-
-        var apiDescription =
-            count > 1 ?
-            _options.ConflictingActionsResolver(group) :
-            group.Single();
+        else
+        {
+            selectedApiDescriptions = [apiDescriptions[0]];
+        }
 
         if (!OperationTypeMap.TryGetValue(httpMethod, out var operationType))
         {
@@ -329,7 +391,205 @@ public class SwaggerGenerator(
             operationType = new HttpMethod(httpMethod.ToUpperInvariant());
         }
 
-        return (operationType, apiDescription);
+        return (operationType, selectedApiDescriptions);
+    }
+
+    private static bool CanMergeActionsByConsumedContentTypes(IEnumerable<ApiDescription> apiDescriptions)
+    {
+        var consumedMediaTypes = new List<MediaTypeHeaderValue>();
+
+        foreach (var apiDescription in apiDescriptions)
+        {
+            var contentTypes = GetExplicitConsumedContentTypes(apiDescription);
+
+            if (contentTypes.Count == 0)
+            {
+                return false;
+            }
+
+            foreach (var contentType in contentTypes)
+            {
+                if (!MediaTypeHeaderValue.TryParse(contentType, out var mediaType))
+                {
+                    return false;
+                }
+
+                if (consumedMediaTypes.Exists((existing) => ConsumedMediaTypesOverlap(existing, mediaType)))
+                {
+                    return false;
+                }
+
+                consumedMediaTypes.Add(mediaType);
+            }
+        }
+
+        return true;
+    }
+
+    private static bool ConsumedMediaTypesOverlap(MediaTypeHeaderValue left, MediaTypeHeaderValue right)
+    {
+        // Compare type/subtype without parameters so values such as "application/json" and
+        // "application/json; charset=utf-8" are treated as overlapping. Wildcards such as
+        // "application/*" also overlap more specific types of the same media type.
+        return left.MatchesMediaType(right.MediaType) || right.MatchesMediaType(left.MediaType);
+    }
+
+    private static IReadOnlyList<string> GetExplicitConsumedContentTypes(ApiDescription apiDescription)
+    {
+        return
+        [
+            .. GetEffectiveConsumesAttributes(apiDescription)
+                .SelectMany((attribute) => attribute.ContentTypes)
+        ];
+    }
+
+    private static IEnumerable<ConsumesAttribute> GetEffectiveConsumesAttributes(ApiDescription apiDescription)
+    {
+        if (!apiDescription.TryGetMethodInfo(out var methodInfo))
+        {
+            return [];
+        }
+
+        // ASP.NET Core MVC lets an action-level [Consumes] override a controller-level [Consumes].
+        var actionAttributes = methodInfo.GetCustomAttributes<ConsumesAttribute>(inherit: true).ToArray();
+        if (actionAttributes.Length > 0)
+        {
+            return actionAttributes;
+        }
+
+        return methodInfo.DeclaringType?.GetCustomAttributes<ConsumesAttribute>(inherit: true) ?? [];
+    }
+
+    private static void MergeOperations(OpenApiOperation target, OpenApiOperation source)
+    {
+        MergeParameters(target, source);
+        MergeRequestBody(target, source);
+        MergeResponses(target, source);
+    }
+
+    private static void MergeParameters(OpenApiOperation target, OpenApiOperation source)
+    {
+        if (source.Parameters is not { Count: > 0 })
+        {
+            return;
+        }
+
+        target.Parameters ??= [];
+
+        foreach (var sourceParameter in source.Parameters)
+        {
+            var existingParameter = target.Parameters.FirstOrDefault((parameter) =>
+                parameter.In == sourceParameter.In &&
+                string.Equals(parameter.Name, sourceParameter.Name, StringComparison.Ordinal));
+
+            if (existingParameter is null)
+            {
+                target.Parameters.Add(sourceParameter);
+            }
+            else if (existingParameter is OpenApiParameter existingOpenApiParameter)
+            {
+                existingOpenApiParameter.Required = existingOpenApiParameter.Required && sourceParameter.Required;
+            }
+        }
+    }
+
+    private static void MergeRequestBody(OpenApiOperation target, OpenApiOperation source)
+    {
+        var sourceRequestBody = source.RequestBody;
+
+        if (sourceRequestBody is null)
+        {
+            // One variant accepts requests without a body, so the merged operation cannot require one.
+            if (target.RequestBody is OpenApiRequestBody optionalTargetRequestBody)
+            {
+                optionalTargetRequestBody.Required = false;
+            }
+
+            return;
+        }
+
+        if (target.RequestBody is null)
+        {
+            target.RequestBody = sourceRequestBody;
+
+            // The first variant had no request body, so the merged operation cannot require one.
+            if (target.RequestBody is OpenApiRequestBody copiedRequestBody)
+            {
+                copiedRequestBody.Required = false;
+            }
+
+            return;
+        }
+
+        var sourceContent = sourceRequestBody.Content;
+        var targetContent = target.RequestBody.Content;
+
+        if (sourceContent is { Count: > 0 })
+        {
+            if (targetContent is null)
+            {
+                if (target.RequestBody is OpenApiRequestBody targetRequestBody)
+                {
+                    targetRequestBody.Content = sourceContent;
+                }
+            }
+            else
+            {
+                foreach (var (contentType, mediaType) in sourceContent)
+                {
+                    if (!targetContent.ContainsKey(contentType))
+                    {
+                        targetContent.Add(contentType, mediaType);
+                    }
+                }
+            }
+        }
+
+        if (target.RequestBody is OpenApiRequestBody requiredTargetRequestBody)
+        {
+            // OpenAPI requestBody.required applies to the operation as a whole, so the merged
+            // body is required only when every consumed variant requires a body.
+            requiredTargetRequestBody.Required = requiredTargetRequestBody.Required && sourceRequestBody.Required;
+        }
+    }
+
+    private static void MergeResponses(OpenApiOperation target, OpenApiOperation source)
+    {
+        if (source.Responses is not { Count: > 0 })
+        {
+            return;
+        }
+
+        target.Responses ??= [];
+
+        foreach (var (statusCode, sourceResponse) in source.Responses)
+        {
+            if (!target.Responses.TryGetValue(statusCode, out var targetResponse) || targetResponse is null)
+            {
+                target.Responses[statusCode] = sourceResponse;
+                continue;
+            }
+
+            if (sourceResponse?.Content is not { Count: > 0 } ||
+                targetResponse is not OpenApiResponse targetOpenApiResponse)
+            {
+                continue;
+            }
+
+            if (targetOpenApiResponse.Content is null)
+            {
+                targetOpenApiResponse.Content = sourceResponse.Content;
+                continue;
+            }
+
+            foreach (var (contentType, mediaType) in sourceResponse.Content)
+            {
+                if (!targetOpenApiResponse.Content.ContainsKey(contentType))
+                {
+                    targetOpenApiResponse.Content.Add(contentType, mediaType);
+                }
+            }
+        }
     }
 
     private async Task<OpenApiOperation> GenerateOperationAsync(
@@ -891,10 +1151,7 @@ public class SwaggerGenerator(
     private static IEnumerable<string> InferRequestContentTypes(ApiDescription apiDescription)
     {
         // If there's content types explicitly specified via ConsumesAttribute, use them
-        var explicitContentTypes = apiDescription
-            .CustomAttributes()
-            .OfType<ConsumesAttribute>()
-            .SelectMany((p) => p.ContentTypes)
+        var explicitContentTypes = GetExplicitConsumedContentTypes(apiDescription)
             .Distinct();
 
         if (explicitContentTypes.Any())
