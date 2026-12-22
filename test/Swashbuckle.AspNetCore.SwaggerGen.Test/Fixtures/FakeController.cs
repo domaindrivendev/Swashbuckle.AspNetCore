@@ -114,6 +114,22 @@ public class FakeController
     public void ActionConsumingJsonBodyWithInt([FromBody] int param)
     { }
 
+    [Consumes("application/json; charset=utf-8")]
+    public void ActionConsumingJsonUtf8Body([FromBody] string param)
+    { }
+
+    [Consumes("application/json")]
+    public void ActionConsumingRequiredJsonBody([FromBody, Required] string param)
+    { }
+
+    [Consumes("application/xml")]
+    public void ActionConsumingXmlBody([FromBody] string param)
+    { }
+
+    [Consumes("application/xml")]
+    public void ActionConsumingRequiredXmlBody([FromBody, Required] string param)
+    { }
+
     [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
     public void ActionConsumingForm([FromForm] string param)
     { }

@@ -1921,6 +1921,286 @@ public class SwaggerGeneratorTests
     }
 
     [Fact]
+    public void GetSwagger_MergesParametersAndResponses_WhenActionsAreDisambiguatedByConsumesAttribute()
+    {
+        var subject = Subject(apiDescriptions: CreateConsumesDisambiguatedDescriptionsWithDistinctContracts());
+
+        var document = subject.GetSwagger("v1");
+
+        AssertMergedConsumesOperationContracts(document.Paths["/form"].Operations[HttpMethod.Post]);
+    }
+
+    [Fact]
+    public async Task GetSwaggerAsync_MergesParametersAndResponses_WhenActionsAreDisambiguatedByConsumesAttribute()
+    {
+        var subject = Subject(apiDescriptions: CreateConsumesDisambiguatedDescriptionsWithDistinctContracts());
+
+        var document = await subject.GetSwaggerAsync("v1");
+
+        AssertMergedConsumesOperationContracts(document.Paths["/form"].Operations[HttpMethod.Post]);
+    }
+
+    [Fact]
+    public void GetSwagger_ThrowsSwaggerGeneratorException_IfConsumesMediaTypesOverlapAfterIgnoringParameters()
+    {
+        var subject = Subject(
+            apiDescriptions:
+            [
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionConsumingJsonBody),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "resource",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = BindingSource.Body,
+                        }
+                    ]),
+
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionConsumingJsonUtf8Body),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "resource",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = BindingSource.Body,
+                        }
+                    ]),
+            ]
+        );
+
+        var exception = Assert.Throws<SwaggerGeneratorException>(() => subject.GetSwagger("v1"));
+        Assert.Equal(
+            "Conflicting method/path combination \"POST resource\" for actions - " +
+            "Swashbuckle.AspNetCore.SwaggerGen.Test.FakeController.ActionConsumingJsonBody (Swashbuckle.AspNetCore.SwaggerGen.Test), " +
+            "Swashbuckle.AspNetCore.SwaggerGen.Test.FakeController.ActionConsumingJsonUtf8Body (Swashbuckle.AspNetCore.SwaggerGen.Test). " +
+            "Actions require a unique method/path combination for Swagger/OpenAPI 2.0 and 3.0. Use ConflictingActionsResolver as a workaround or provide your own implementation of PathGroupSelector.",
+            exception.Message);
+    }
+
+    [Fact]
+    public void GetSwagger_HonorsConflictingActionsResolver_WhenConsumesActionsCouldOtherwiseBeMerged()
+    {
+        var subject = Subject(
+            apiDescriptions:
+            [
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionConsumingForm),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "form",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = BindingSource.Form,
+                        }
+                    ]),
+
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionConsumingJsonBody),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "form",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = BindingSource.Body,
+                        }
+                    ]),
+            ],
+            options: new SwaggerGeneratorOptions
+            {
+                SwaggerDocs = new Dictionary<string, OpenApiInfo>
+                {
+                    ["v1"] = new OpenApiInfo { Version = "V1", Title = "Test API" }
+                },
+                ConflictingActionsResolver = (apiDescriptions) => apiDescriptions.Last()
+            }
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/form"].Operations[HttpMethod.Post];
+        Assert.NotNull(operation.RequestBody);
+        Assert.Equal(["application/json"], operation.RequestBody.Content.Keys);
+    }
+
+    [Fact]
+    public void GetSwagger_MergesRequestBodyContent_WhenActionConsumesOverridesControllerConsumes()
+    {
+        var subject = Subject(
+            apiDescriptions:
+            [
+                ApiDescriptionFactory.Create<FakeControllerWithConsumesAttribute>(
+                    c => nameof(c.ActionConsumingForm),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "form",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = BindingSource.Form,
+                        }
+                    ]),
+
+                ApiDescriptionFactory.Create<FakeControllerWithConsumesAttribute>(
+                    c => nameof(c.ActionConsumingJsonBody),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "form",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = BindingSource.Body,
+                        }
+                    ]),
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/form"].Operations[HttpMethod.Post];
+        Assert.NotNull(operation.RequestBody);
+        Assert.Equal(
+            ["application/x-www-form-urlencoded", "multipart/form-data", "application/json"],
+            operation.RequestBody.Content.Keys);
+        Assert.DoesNotContain("application/xml", operation.RequestBody.Content.Keys);
+    }
+
+    [Fact]
+    public void GetSwagger_UsesActionConsumesAttribute_WhenActionOverridesControllerConsumes()
+    {
+        var subject = Subject(
+            apiDescriptions:
+            [
+                ApiDescriptionFactory.Create<FakeControllerWithConsumesAttribute>(
+                    c => nameof(c.ActionConsumingJsonBody),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "resource",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = BindingSource.Body,
+                        }
+                    ])
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        Assert.Equal(["application/json"], operation.RequestBody.Content.Keys);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GetSwagger_SetsMergedRequestBodyRequired_OnlyWhenAllConsumesVariantsRequireBody(bool requiredVariantFirst)
+    {
+        var requiredDescription = ApiDescriptionFactory.Create<FakeController>(
+            c => nameof(c.ActionConsumingRequiredJsonBody),
+            groupName: "v1",
+            httpMethod: "POST",
+            relativePath: "resource",
+            parameterDescriptions:
+            [
+                new ApiParameterDescription
+                {
+                    Name = "param",
+                    Source = BindingSource.Body,
+                }
+            ]);
+
+        var optionalDescription = ApiDescriptionFactory.Create<FakeController>(
+            c => nameof(c.ActionConsumingXmlBody),
+            groupName: "v1",
+            httpMethod: "POST",
+            relativePath: "resource",
+            parameterDescriptions:
+            [
+                new ApiParameterDescription
+                {
+                    Name = "param",
+                    Source = BindingSource.Body,
+                }
+            ]);
+
+        var subject = Subject(
+            apiDescriptions: requiredVariantFirst
+                ? [requiredDescription, optionalDescription]
+                : [optionalDescription, requiredDescription]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        Assert.NotNull(operation.RequestBody);
+        Assert.Equal(["application/json", "application/xml"], operation.RequestBody.Content.Keys.OrderBy((key) => key, StringComparer.Ordinal));
+        Assert.False(operation.RequestBody.Required);
+    }
+
+    [Fact]
+    public void GetSwagger_SetsMergedRequestBodyRequired_WhenAllConsumesVariantsRequireBody()
+    {
+        var subject = Subject(
+            apiDescriptions:
+            [
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionConsumingRequiredJsonBody),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "resource",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = BindingSource.Body,
+                        }
+                    ]),
+
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionConsumingRequiredXmlBody),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "resource",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = BindingSource.Body,
+                        }
+                    ]),
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        Assert.NotNull(operation.RequestBody);
+        Assert.True(operation.RequestBody.Required);
+    }
+
+    [Fact]
     public void GetSwagger_SupportsOption_IgnoreObsoleteActions()
     {
         var subject = Subject(
@@ -3868,6 +4148,73 @@ public class SwaggerGeneratorTests
             ModelMetadata = modelMetadata,
             ParameterDescriptor = descriptor,
         };
+    }
+
+    private static ApiDescription[] CreateConsumesDisambiguatedDescriptionsWithDistinctContracts()
+    {
+        return
+        [
+            ApiDescriptionFactory.Create<FakeController>(
+                c => nameof(c.ActionConsumingForm),
+                groupName: "v1",
+                httpMethod: "POST",
+                relativePath: "form",
+                parameterDescriptions:
+                [
+                    new ApiParameterDescription
+                    {
+                        Name = "param",
+                        Source = BindingSource.Form,
+                    }
+                ],
+                supportedResponseTypes:
+                [
+                    new ApiResponseType
+                    {
+                        ApiResponseFormats = [new ApiResponseFormat { MediaType = "application/json" }],
+                        StatusCode = 200,
+                    }
+                ]),
+
+            ApiDescriptionFactory.Create<FakeController>(
+                c => nameof(c.ActionConsumingJsonBody),
+                groupName: "v1",
+                httpMethod: "POST",
+                relativePath: "form",
+                parameterDescriptions:
+                [
+                    new ApiParameterDescription
+                    {
+                        Name = "param",
+                        Source = BindingSource.Body,
+                    },
+                    new ApiParameterDescription
+                    {
+                        Name = "extra",
+                        Source = BindingSource.Query,
+                    }
+                ],
+                supportedResponseTypes:
+                [
+                    new ApiResponseType
+                    {
+                        ApiResponseFormats = [new ApiResponseFormat { MediaType = "application/json" }],
+                        StatusCode = 201,
+                    }
+                ]),
+        ];
+    }
+
+    private static void AssertMergedConsumesOperationContracts(OpenApiOperation operation)
+    {
+        Assert.NotNull(operation.RequestBody);
+        Assert.Equal(
+            ["application/x-www-form-urlencoded", "multipart/form-data", "application/json"],
+            operation.RequestBody.Content.Keys);
+        var extraParameter = Assert.Single(operation.Parameters, (parameter) => parameter.Name == "extra");
+        Assert.Equal(ParameterLocation.Query, extraParameter.In);
+        Assert.Contains("200", operation.Responses.Keys);
+        Assert.Contains("201", operation.Responses.Keys);
     }
 
     private static SwaggerGenerator Subject(
