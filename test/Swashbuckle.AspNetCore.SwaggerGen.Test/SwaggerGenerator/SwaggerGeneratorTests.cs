@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Constraints;
 using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.Swagger;
 using Swashbuckle.AspNetCore.SwaggerGen.Test.Fixtures;
@@ -1080,6 +1081,81 @@ public class SwaggerGeneratorTests
         var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
         var parameter = Assert.Single(operation.Parameters);
         Assert.Equal(JsonSchemaTypes.String, parameter.Schema.Type);
+    }
+
+    public static TheoryData<IRouteConstraint, JsonSchemaType, string> TypedRouteConstraints() => new()
+    {
+        { new BoolRouteConstraint(), JsonSchemaTypes.Boolean, null },
+        { new DateTimeRouteConstraint(), JsonSchemaTypes.String, "date-time" },
+        { new DecimalRouteConstraint(), JsonSchemaTypes.Number, "double" },
+        { new DoubleRouteConstraint(), JsonSchemaTypes.Number, "double" },
+        { new FloatRouteConstraint(), JsonSchemaTypes.Number, "float" },
+        { new GuidRouteConstraint(), JsonSchemaTypes.String, "uuid" },
+        { new IntRouteConstraint(), JsonSchemaTypes.Integer, "int32" },
+        { new LongRouteConstraint(), JsonSchemaTypes.Integer, "int64" },
+    };
+
+    [Theory]
+    [MemberData(nameof(TypedRouteConstraints))]
+    public void GetSwagger_SetsParameterTypeFromRouteConstraint_IfApiParameterHasNoCorrespondingActionParameter(
+        IRouteConstraint constraint,
+        JsonSchemaType expectedType,
+        string expectedFormat)
+    {
+        var schema = GetSchemaForPathParameterWithNoActionParameter(constraint);
+
+        Assert.Equal(expectedType, schema.Type);
+        Assert.Equal(expectedFormat, schema.Format);
+    }
+
+    [Fact]
+    public void GetSwagger_AppliesAllRouteConstraints_IfApiParameterHasNoCorrespondingActionParameter()
+    {
+        var schema = GetSchemaForPathParameterWithNoActionParameter(new IntRouteConstraint(), new RangeRouteConstraint(1, 10));
+
+        Assert.Equal(JsonSchemaTypes.Integer, schema.Type);
+        Assert.Equal("int32", schema.Format);
+        Assert.Equal("1", schema.Minimum);
+        Assert.Equal("10", schema.Maximum);
+    }
+
+    [Fact]
+    public void GetSwagger_AppliesUntypedRouteConstraints_IfApiParameterHasNoCorrespondingActionParameter()
+    {
+        var schema = GetSchemaForPathParameterWithNoActionParameter(new MaxLengthRouteConstraint(3));
+
+        Assert.Equal(JsonSchemaTypes.String, schema.Type);
+        Assert.Null(schema.Format);
+        Assert.Equal(3, schema.MaxLength);
+    }
+
+    private static IOpenApiSchema GetSchemaForPathParameterWithNoActionParameter(params IRouteConstraint[] constraints)
+    {
+        var subject = Subject(
+            apiDescriptions:
+            [
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionWithNoParameters),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "resource/{param}",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = BindingSource.Path,
+                            RouteInfo = new ApiParameterRouteInfo { Constraints = constraints }
+                        }
+                    ])
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource/{param}"].Operations[HttpMethod.Post];
+        var parameter = Assert.Single(operation.Parameters);
+        return parameter.Schema;
     }
 
     [Fact]
