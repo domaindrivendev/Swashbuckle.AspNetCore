@@ -1664,6 +1664,51 @@ public class JsonSerializerSchemaGeneratorTests
     }
 
     [Fact]
+    public void GenerateSchema_UseOneOfForEnums_GroupsEquivalentNumericSpellings()
+    {
+        // 1 and 1.0 are the same JSON Schema value, so separate branches
+        // would overlap and oneOf would reject the value altogether.
+        var subject = Subject(
+            configureGenerator: c =>
+            {
+                c.UseInlineDefinitionsForEnums = true;
+                c.UseOneOfForEnums = true;
+            },
+            configureSerializer: c => c.Converters.Add(new EquivalentNumericEnumConverter()));
+
+        var schema = subject.GenerateSchema(typeof(SameSerializedValueEnum), new SchemaRepository());
+
+        Assert.NotNull(schema.Enum);
+        Assert.Equal(["1", "3"], schema.Enum.Select(value => value.ToJsonString()));
+        Assert.NotNull(schema.OneOf);
+        Assert.Equal(
+            ["First", "Third"],
+            schema.OneOf.Cast<OpenApiSchema>().Select(member => member.Title));
+    }
+
+    [Fact]
+    public void GenerateSchema_UseOneOfForEnums_ConverterNullMemberIsNotDuplicatedWhenNullable()
+    {
+        var subject = Subject(
+            configureGenerator: c =>
+            {
+                c.UseInlineDefinitionsForEnums = true;
+                c.UseOneOfForEnums = true;
+            },
+            configureSerializer: c => c.Converters.Add(new NullMemberEnumConverter()));
+
+        var schema = subject.GenerateSchema(typeof(SameSerializedValueEnum?), new SchemaRepository());
+
+        Assert.NotNull(schema.OneOf);
+        // First serializes as null; a second null branch would overlap it.
+        Assert.Equal(3, schema.OneOf.Count);
+        Assert.Single(schema.OneOf, member => member.Enum is { } values && values.Contains(null));
+        Assert.DoesNotContain(schema.OneOf, member => member.Type == JsonSchemaType.Null);
+        Assert.NotNull(schema.Enum);
+        Assert.Single(schema.Enum, value => value is null);
+    }
+
+    [Fact]
     public void TypeWithNullableContextAnnotated_IsAnnotated()
     {
         // This is a sanity check to ensure that TypeWithNullableContextAnnotated
@@ -2398,6 +2443,54 @@ public class JsonSerializerSchemaGeneratorTests
             .First();
         var schema = Subject().GenerateSchema(typeof(string), new SchemaRepository(), parameterInfo: parameterInfo, routeInfo: routeInfo);
         Assert.Equal(JsonSchemaTypes.Integer, schema.Type);
+    }
+
+    private sealed class EquivalentNumericEnumConverter : JsonConverter<SameSerializedValueEnum>
+    {
+        public override SameSerializedValueEnum Read(
+            ref Utf8JsonReader reader,
+            Type typeToConvert,
+            JsonSerializerOptions options)
+            => SameSerializedValueEnum.First;
+
+        public override void Write(
+            Utf8JsonWriter writer,
+            SameSerializedValueEnum value,
+            JsonSerializerOptions options)
+        {
+            if (value == SameSerializedValueEnum.Second)
+            {
+                writer.WriteRawValue("1.0");
+            }
+            else
+            {
+                writer.WriteNumberValue((int)value);
+            }
+        }
+    }
+
+    private sealed class NullMemberEnumConverter : JsonConverter<SameSerializedValueEnum>
+    {
+        public override SameSerializedValueEnum Read(
+            ref Utf8JsonReader reader,
+            Type typeToConvert,
+            JsonSerializerOptions options)
+            => SameSerializedValueEnum.First;
+
+        public override void Write(
+            Utf8JsonWriter writer,
+            SameSerializedValueEnum value,
+            JsonSerializerOptions options)
+        {
+            if (value == SameSerializedValueEnum.First)
+            {
+                writer.WriteNullValue();
+            }
+            else
+            {
+                writer.WriteNumberValue((int)value);
+            }
+        }
     }
 
     private static SchemaGenerator Subject(

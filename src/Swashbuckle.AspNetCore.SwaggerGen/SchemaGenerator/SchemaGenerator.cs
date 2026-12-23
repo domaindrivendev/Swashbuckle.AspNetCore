@@ -480,7 +480,7 @@ public class SchemaGenerator(
 
             schema.Enum = [.. enumValues
                 .Select(value => dataContract.JsonConverter(value))
-                .Distinct()
+                .DistinctBy(CanonicalJsonValue)
                 .Select(JsonModelFactory.CreateFromJson)];
 
             if (_generatorOptions.UseOneOfForEnums)
@@ -495,7 +495,7 @@ public class SchemaGenerator(
                 [
                     .. underlyingType
                         .GetFields(BindingFlags.Public | BindingFlags.Static)
-                        .GroupBy(field => dataContract.JsonConverter(field.GetValue(null)))
+                        .GroupBy(field => CanonicalJsonValue(dataContract.JsonConverter(field.GetValue(null))))
                         .Select(group =>
                         {
                             var fields = group.ToArray();
@@ -935,10 +935,35 @@ public class SchemaGenerator(
 
     private static void TryAddNullSchema(IList<IOpenApiSchema> schemas)
     {
-        if (!schemas.Any(static s => s.Type is { } type && type.HasFlag(JsonSchemaType.Null)))
+        // A converter can serialize an enum member as null, giving a branch whose
+        // enum is [null] with no type. Adding a second null branch would make
+        // oneOf reject null (it would match both), so treat that as present.
+        if (!schemas.Any(static s =>
+                (s.Type is { } type && type.HasFlag(JsonSchemaType.Null)) ||
+                (s.Enum is { Count: > 0 } values && values.Contains(null))))
         {
             schemas.Add(new OpenApiSchema { Type = JsonSchemaType.Null });
         }
+    }
+
+    // JSON Schema equality is by value, so 1, 1.0 and 1e0 are the same enum
+    // value even though a converter may spell them differently. Grouping by
+    // the raw spelling would create overlapping oneOf branches.
+    private static string CanonicalJsonValue(string json)
+    {
+        if (json is null)
+        {
+            return "null";
+        }
+
+        var node = System.Text.Json.Nodes.JsonNode.Parse(json);
+        if (node is System.Text.Json.Nodes.JsonValue value &&
+            value.TryGetValue<decimal>(out var number))
+        {
+            return number.ToString("0.############################", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return node?.ToJsonString() ?? "null";
     }
 
     private static void TryRemoveNullSchema(IList<IOpenApiSchema> schemas)

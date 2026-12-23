@@ -217,7 +217,11 @@ public class AnnotationsSchemaFilter(IServiceProvider serviceProvider) : ISchema
 
     private static void TryAddNullSchema(IList<IOpenApiSchema> schemas)
     {
-        if (!schemas.Any(static s => s.Type is { } type && type.HasFlag(JsonSchemaType.Null)))
+        // Also recognise a converter-produced null enum branch (enum: [null],
+        // no type): a second null branch would make oneOf reject null.
+        if (!schemas.Any(static s =>
+                (s.Type is { } type && type.HasFlag(JsonSchemaType.Null)) ||
+                (s.Enum is { Count: > 0 } values && values.Contains(null))))
         {
             schemas.Add(new OpenApiSchema { Type = JsonSchemaType.Null });
         }

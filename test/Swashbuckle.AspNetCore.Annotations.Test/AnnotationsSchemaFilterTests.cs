@@ -8,6 +8,28 @@ namespace Swashbuckle.AspNetCore.Annotations.Test;
 
 public class AnnotationsSchemaFilterTests
 {
+    [Fact]
+    public void Apply_DoesNotDuplicateConverterNullEnumBranch_IfNullableSchemaHasOneOf()
+    {
+        var schema = new OpenApiSchema
+        {
+            Type = JsonSchemaTypes.Integer,
+            Enum = [null, JsonValue.Create(2)],
+            OneOf =
+            [
+                new OpenApiSchema { Enum = [null], Title = "First" },
+                new OpenApiSchema { Enum = [JsonValue.Create(2)], Title = "Second" },
+            ],
+        };
+
+        Subject().Apply(schema, ContextForProperty(nameof(TypeWithNullableComposedSchemas.OneOfProperty)));
+
+        Assert.Equal(JsonSchemaTypes.Integer | JsonSchemaType.Null, schema.Type);
+        Assert.Equal(2, schema.OneOf.Count);
+        Assert.DoesNotContain(schema.OneOf, member => member.Type == JsonSchemaType.Null);
+        Assert.Single(schema.Enum, value => value is null);
+    }
+
     [Theory]
     [InlineData(typeof(SwaggerAnnotatedType))]
     [InlineData(typeof(SwaggerAnnotatedStruct))]
