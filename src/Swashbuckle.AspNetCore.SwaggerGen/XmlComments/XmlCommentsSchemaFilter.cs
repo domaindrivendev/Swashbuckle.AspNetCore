@@ -43,15 +43,26 @@ public class XmlCommentsSchemaFilter(IReadOnlyDictionary<string, XPathNavigator>
                 continue;
             }
 
-            // Members with the same value are grouped into a single schema titled with
-            // the first name, so fall back to the aliases in that group: the summary
-            // may only be documented on one of them. The titled member wins if it has
-            // a summary of its own.
-            var value = field.GetValue(null);
-            var candidates = new[] { field }.Concat(
-                enumType
-                    .GetFields(BindingFlags.Public | BindingFlags.Static)
-                    .Where(alias => alias != field && Equals(alias.GetValue(null), value)));
+            // Members that serialize to the same value are grouped into a single schema
+            // titled with the first name, so fall back to the rest of that group: the
+            // summary may only be documented on one of them. The titled member wins if
+            // it has a summary of its own. Grouping is by serialized value, which a
+            // custom converter can make differ from the CLR values, so prefer the group
+            // recorded by the schema generator and only reconstruct it from equal CLR
+            // values for schemas that did not come from there.
+            IEnumerable<FieldInfo> candidates;
+            if (EnumMemberSchemaGroups.TryGet(memberSchema, out var group))
+            {
+                candidates = group;
+            }
+            else
+            {
+                var value = field.GetValue(null);
+                candidates = new[] { field }.Concat(
+                    enumType
+                        .GetFields(BindingFlags.Public | BindingFlags.Static)
+                        .Where(alias => alias != field && Equals(alias.GetValue(null), value)));
+            }
 
             foreach (var candidate in candidates)
             {

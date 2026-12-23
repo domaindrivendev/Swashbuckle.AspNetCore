@@ -25,7 +25,10 @@ public class SchemaGeneratorOptions
     /// Gets or sets a value indicating whether enum schemas should be generated using the
     /// <c>oneOf</c> construct with a single-value <c>enum</c> for each member, as described by the
     /// annotated enumerations pattern in OpenAPI 3.1, instead of a single <c>enum</c> array.
-    /// Each member schema is titled with the member name and, if the member is annotated with
+    /// The complete <c>enum</c> array is kept on the parent schema alongside the
+    /// <c>oneOf</c>, so tools that only read the parent (such as Swagger UI's parameter
+    /// dropdown) still offer every value. Each member schema is titled with the member
+    /// name and, if the member is annotated with
     /// <see cref="System.ComponentModel.DescriptionAttribute"/>, described by its description.
     /// When XML comments are included, the summary of each enum member is used as its description.
     /// </summary>

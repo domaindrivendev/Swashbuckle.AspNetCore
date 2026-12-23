@@ -51,3 +51,11 @@ public enum DescribedEnum : int
 
     Undescribed = 3,
 }
+
+// Distinct CLR values that a custom converter can serialize identically.
+public enum SameSerializedValueEnum : int
+{
+    First = 1,
+    Second = 2,
+    Third = 3,
+}

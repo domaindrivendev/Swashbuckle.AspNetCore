@@ -1,4 +1,6 @@
 ﻿using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Xml.XPath;
 using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.TestSupport;
@@ -337,6 +339,68 @@ public class XmlCommentsSchemaFilterTests
         Assert.Equal(
             [null, "Summary for the alias"],
             schema.OneOf.Cast<OpenApiSchema>().Select(member => member.Description));
+    }
+
+    [Fact]
+    public void Apply_SetsEnumMemberDescription_FromSerializedValueGroupSummaryTag()
+    {
+        // Arrange
+        // First and Second have distinct CLR values but serialize to the same
+        // string, so they are grouped into one schema titled First. The summary
+        // is only on Second, and must not be lost.
+        var filter = Subject(
+            """
+            <doc>
+              <members>
+                <member name="F:Swashbuckle.AspNetCore.TestSupport.SameSerializedValueEnum.Second">
+                  <summary>Summary for Second</summary>
+                </member>
+              </members>
+            </doc>
+            """);
+
+        var generatorOptions = new SchemaGeneratorOptions
+        {
+            UseInlineDefinitionsForEnums = true,
+            UseOneOfForEnums = true,
+        };
+        var serializerOptions = new JsonSerializerOptions
+        {
+            Converters = { new SameSerializedValueEnumConverter() },
+        };
+        var generator = new SchemaGenerator(
+            generatorOptions,
+            new JsonSerializerDataContractResolver(serializerOptions, generatorOptions));
+        var schema = Assert.IsType<OpenApiSchema>(
+            generator.GenerateSchema(typeof(SameSerializedValueEnum), new SchemaRepository()));
+        var filterContext = new SchemaFilterContext(typeof(SameSerializedValueEnum), generator, null);
+
+        // Act
+        filter.Apply(schema, filterContext);
+
+        // Assert
+        Assert.NotNull(schema.OneOf);
+        Assert.Equal(
+            ["First", "Third"],
+            schema.OneOf.Cast<OpenApiSchema>().Select(member => member.Title));
+        Assert.Equal(
+            ["Summary for Second", null],
+            schema.OneOf.Cast<OpenApiSchema>().Select(member => member.Description));
+    }
+
+    private sealed class SameSerializedValueEnumConverter : JsonConverter<SameSerializedValueEnum>
+    {
+        public override SameSerializedValueEnum Read(
+            ref Utf8JsonReader reader,
+            Type typeToConvert,
+            JsonSerializerOptions options)
+            => SameSerializedValueEnum.First;
+
+        public override void Write(
+            Utf8JsonWriter writer,
+            SameSerializedValueEnum value,
+            JsonSerializerOptions options)
+            => writer.WriteStringValue(value == SameSerializedValueEnum.Third ? "third" : "same");
     }
 
     private static XmlCommentsSchemaFilter Subject()

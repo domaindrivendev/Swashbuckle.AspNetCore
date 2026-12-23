@@ -1,4 +1,5 @@
-﻿using Microsoft.Extensions.DependencyInjection;
+﻿using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.SwaggerGen;
 using Xunit;
@@ -282,6 +283,77 @@ public class AnnotationsSchemaFilterTests
         Assert.NotNull(schema.AllOf);
         Assert.Single(schema.AllOf);
         Assert.Equal(JsonSchemaTypes.String, schema.Type);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Apply_WidensOuterType_IfNullableSchemaHasTypedComposition(bool useOneOf)
+    {
+        // e.g. an inline enum with UseOneOfForEnums: "type": "integer" alongside the
+        // oneOf would still reject null in OpenAPI 3.1 unless it is widened too, and
+        // the parent enum kept for Swagger UI has to admit null as well.
+        var schema = new OpenApiSchema
+        {
+            Type = JsonSchemaTypes.Integer,
+            Enum = [JsonValue.Create(1), JsonValue.Create(2)],
+        };
+        if (useOneOf)
+        {
+            schema.OneOf = [new OpenApiSchema { Type = JsonSchemaTypes.Integer }];
+        }
+        else
+        {
+            schema.AnyOf = [new OpenApiSchema { Type = JsonSchemaTypes.Integer }];
+        }
+
+        Subject().Apply(schema, ContextForProperty(nameof(TypeWithNullableComposedSchemas.OneOfProperty)));
+
+        Assert.Equal(JsonSchemaTypes.Integer | JsonSchemaType.Null, schema.Type);
+        Assert.Equal(3, schema.Enum.Count);
+        Assert.Null(schema.Enum[2]);
+        var composition = useOneOf ? schema.OneOf : schema.AnyOf;
+        Assert.Equal(2, composition.Count);
+        Assert.Contains(composition, s => s.Type == JsonSchemaType.Null);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Apply_ClearsOuterType_IfNonNullableSchemaHasTypedComposition(bool useOneOf)
+    {
+        var schema = new OpenApiSchema
+        {
+            Type = JsonSchemaTypes.Integer | JsonSchemaType.Null,
+            Enum = [JsonValue.Create(1), JsonValue.Create(2), null],
+        };
+        if (useOneOf)
+        {
+            schema.OneOf =
+            [
+                new OpenApiSchema { Type = JsonSchemaTypes.Integer },
+                new OpenApiSchema { Type = JsonSchemaType.Null },
+            ];
+        }
+        else
+        {
+            schema.AnyOf =
+            [
+                new OpenApiSchema { Type = JsonSchemaTypes.Integer },
+                new OpenApiSchema { Type = JsonSchemaType.Null },
+            ];
+        }
+
+        Subject().Apply(
+            schema,
+            ContextForProperty(typeof(TypeWithNonNullableComposedSchemas), nameof(TypeWithNonNullableComposedSchemas.OneOfProperty)));
+
+        Assert.Equal(JsonSchemaTypes.Integer, schema.Type);
+        Assert.Equal(2, schema.Enum.Count);
+        Assert.DoesNotContain(null, schema.Enum);
+        var composition = useOneOf ? schema.OneOf : schema.AnyOf;
+        Assert.Single(composition);
+        Assert.DoesNotContain(composition, s => s.Type == JsonSchemaType.Null);
     }
 
     [Theory]

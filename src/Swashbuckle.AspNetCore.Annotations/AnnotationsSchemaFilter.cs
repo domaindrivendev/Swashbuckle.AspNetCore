@@ -107,7 +107,9 @@ public class AnnotationsSchemaFilter(IServiceProvider serviceProvider) : ISchema
             // Where nullability is recorded depends on the shape of the schema, and each branch
             // below has a mirror image in the non-nullable case:
             //   * allOf: on "type", as adding a null member breaks the OpenAPI 3.0 output
-            //   * anyOf/oneOf: as an extra "null" member, as the composition constrains the value
+            //   * anyOf/oneOf: as an extra "null" member, as the composition constrains the value,
+            //     plus on "type" (and in a parent "enum") when present, as those still
+            //     have to be satisfied alongside the composition
             //   * otherwise: on "type", but only when a concrete type is already present
             if (nullable)
             {
@@ -125,10 +127,14 @@ public class AnnotationsSchemaFilter(IServiceProvider serviceProvider) : ISchema
                 else if (concrete.AnyOf is { Count: > 0 } anyOf)
                 {
                     TryAddNullSchema(anyOf);
+                    WidenTypeToAllowNull(concrete);
+                    AddNullToEnum(concrete);
                 }
                 else if (concrete.OneOf is { Count: > 0 } oneOf)
                 {
                     TryAddNullSchema(oneOf);
+                    WidenTypeToAllowNull(concrete);
+                    AddNullToEnum(concrete);
                 }
                 else if (concrete.Type.HasValue)
                 {
@@ -142,10 +148,14 @@ public class AnnotationsSchemaFilter(IServiceProvider serviceProvider) : ISchema
             else if (concrete.AnyOf is { Count: > 0 } anyOf)
             {
                 TryRemoveNullSchema(anyOf);
+                ClearNullFromType(concrete);
+                RemoveNullFromEnum(concrete);
             }
             else if (concrete.OneOf is { Count: > 0 } oneOf)
             {
                 TryRemoveNullSchema(oneOf);
+                ClearNullFromType(concrete);
+                RemoveNullFromEnum(concrete);
             }
             else if (concrete.Type.HasValue)
             {
@@ -164,6 +174,45 @@ public class AnnotationsSchemaFilter(IServiceProvider serviceProvider) : ISchema
         {
             concrete.Title = title;
         }
+    }
+
+    private static void WidenTypeToAllowNull(OpenApiSchema schema)
+    {
+        // A "type" alongside anyOf/oneOf still has to be satisfied in OpenAPI 3.1, so
+        // e.g. an inline nullable enum ("type": "integer" with a oneOf of its members
+        // plus a null member) would reject null unless the type is widened too. With
+        // no "type" there is nothing to widen: setting it to "null" alone would
+        // restrict the value to null only.
+        if (schema.Type.HasValue)
+        {
+            schema.Type |= JsonSchemaType.Null;
+        }
+    }
+
+    private static void ClearNullFromType(OpenApiSchema schema)
+    {
+        // Mirror image of WidenTypeToAllowNull.
+        if (schema.Type.HasValue)
+        {
+            schema.Type &= ~JsonSchemaType.Null;
+        }
+    }
+
+    private static void AddNullToEnum(OpenApiSchema schema)
+    {
+        // An annotated enum keeps the complete parent "enum" alongside its oneOf, and
+        // that array still has to be satisfied, so null has to be added to it as well
+        // as to the composition and the type.
+        if (schema.Enum is { Count: > 0 } enumValues && !enumValues.Contains(null))
+        {
+            enumValues.Add(null);
+        }
+    }
+
+    private static void RemoveNullFromEnum(OpenApiSchema schema)
+    {
+        // Mirror image of AddNullToEnum.
+        schema.Enum?.Remove(null);
     }
 
     private static void TryAddNullSchema(IList<IOpenApiSchema> schemas)

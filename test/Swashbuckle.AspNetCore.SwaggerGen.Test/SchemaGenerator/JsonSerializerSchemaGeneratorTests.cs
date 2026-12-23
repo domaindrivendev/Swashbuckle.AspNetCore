@@ -625,6 +625,7 @@ public class JsonSerializerSchemaGeneratorTests
             c.SupportNonNullableReferenceTypes = true;
             c.CustomTypeMappings.Add(typeof(CustomAnyOfType), () => new OpenApiSchema
             {
+                Type = JsonSchemaTypes.String,
                 AnyOf =
                 [
                     new OpenApiSchema { Type = JsonSchemaTypes.String }
@@ -637,7 +638,9 @@ public class JsonSerializerSchemaGeneratorTests
         var generatedSchema = schemaRepository.Schemas[referenceSchema.Reference.Id];
         var propertySchema = Assert.IsType<OpenApiSchema>(generatedSchema.Properties[nameof(TypeWithNullableCustomAnyOfProperty.Property)]);
 
-        Assert.Null(propertySchema.Type);
+        // A type alongside the composition still has to be satisfied, so it is
+        // widened to admit null as well as the null member being added.
+        Assert.Equal(JsonSchemaTypes.String | JsonSchemaType.Null, propertySchema.Type);
         Assert.NotNull(propertySchema.AnyOf);
         Assert.Equal(2, propertySchema.AnyOf.Count);
         Assert.Contains(propertySchema.AnyOf, s => s.Type == JsonSchemaType.Null);
@@ -651,6 +654,7 @@ public class JsonSerializerSchemaGeneratorTests
             c.SupportNonNullableReferenceTypes = true;
             c.CustomTypeMappings.Add(typeof(CustomOneOfType), () => new OpenApiSchema
             {
+                Type = JsonSchemaTypes.String,
                 OneOf =
                 [
                     new OpenApiSchema { Type = JsonSchemaTypes.String }
@@ -663,7 +667,7 @@ public class JsonSerializerSchemaGeneratorTests
         var generatedSchema = schemaRepository.Schemas[referenceSchema.Reference.Id];
         var propertySchema = Assert.IsType<OpenApiSchema>(generatedSchema.Properties[nameof(TypeWithNullableCustomOneOfProperty.Property)]);
 
-        Assert.Null(propertySchema.Type);
+        Assert.Equal(JsonSchemaTypes.String | JsonSchemaType.Null, propertySchema.Type);
         Assert.NotNull(propertySchema.OneOf);
         Assert.Equal(2, propertySchema.OneOf.Count);
         Assert.Contains(propertySchema.OneOf, s => s.Type == JsonSchemaType.Null);
@@ -729,6 +733,7 @@ public class JsonSerializerSchemaGeneratorTests
             c.SupportNonNullableReferenceTypes = true;
             c.CustomTypeMappings.Add(typeof(CustomAnyOfType), () => new OpenApiSchema
             {
+                Type = JsonSchemaTypes.String | JsonSchemaType.Null,
                 AnyOf =
                 [
                     new OpenApiSchema { Type = JsonSchemaTypes.String },
@@ -742,8 +747,9 @@ public class JsonSerializerSchemaGeneratorTests
         var generatedSchema = schemaRepository.Schemas[referenceSchema.Reference.Id];
         var propertySchema = Assert.IsType<OpenApiSchema>(generatedSchema.Properties[nameof(TypeWithNonNullableCustomAnyOfProperty.Property)]);
 
-        // The mirror image of GenerateSchema_SetsNullableFlag_IfMemberSchemaHasAnyOf: nullability
-        // is expressed as a member of the composition, so that is where it is removed from.
+        // The mirror image of GenerateSchema_SetsNullableFlag_IfMemberSchemaHasAnyOf: the
+        // null member is removed and the outer type is cleared of null too.
+        Assert.Equal(JsonSchemaTypes.String, propertySchema.Type);
         Assert.NotNull(propertySchema.AnyOf);
         Assert.Single(propertySchema.AnyOf);
         Assert.DoesNotContain(propertySchema.AnyOf, s => s.Type == JsonSchemaType.Null);
@@ -757,6 +763,7 @@ public class JsonSerializerSchemaGeneratorTests
             c.SupportNonNullableReferenceTypes = true;
             c.CustomTypeMappings.Add(typeof(CustomOneOfType), () => new OpenApiSchema
             {
+                Type = JsonSchemaTypes.String | JsonSchemaType.Null,
                 OneOf =
                 [
                     new OpenApiSchema { Type = JsonSchemaTypes.String },
@@ -770,9 +777,69 @@ public class JsonSerializerSchemaGeneratorTests
         var generatedSchema = schemaRepository.Schemas[referenceSchema.Reference.Id];
         var propertySchema = Assert.IsType<OpenApiSchema>(generatedSchema.Properties[nameof(TypeWithNonNullableCustomOneOfProperty.Property)]);
 
+        Assert.Equal(JsonSchemaTypes.String, propertySchema.Type);
         Assert.NotNull(propertySchema.OneOf);
         Assert.Single(propertySchema.OneOf);
         Assert.DoesNotContain(propertySchema.OneOf, s => s.Type == JsonSchemaType.Null);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public void GenerateSchema_SerializesTypedCompositionNullability_ForOpenApi3_0And3_1(bool useOneOf, bool nullable)
+    {
+        var composition = useOneOf ? "oneOf" : "anyOf";
+        var propertySchema = GenerateTypedCompositionPropertySchema(useOneOf, nullable);
+
+        Assert.Equal(
+            nullable ? JsonSchemaTypes.String | JsonSchemaType.Null : JsonSchemaTypes.String,
+            propertySchema.Type);
+
+        // OpenAPI 3.1: the widened/cleared outer type is emitted alongside the composition.
+        var serialized31 = SerializeSchemaInDocument(propertySchema, OpenApiSpecVersion.OpenApi3_1);
+        using (var json = JsonDocument.Parse(serialized31))
+        {
+            var schema = json.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("Test");
+            var type = schema.GetProperty("type");
+            if (nullable)
+            {
+                Assert.Equal(
+                    ["null", "string"],
+                    type.EnumerateArray().Select(value => value.GetString()).OrderBy(value => value));
+            }
+            else
+            {
+                Assert.Equal("string", type.GetString());
+            }
+
+            var members = schema.GetProperty(composition);
+            Assert.Equal(nullable ? 2 : 1, members.GetArrayLength());
+            if (nullable)
+            {
+                Assert.Contains(
+                    members.EnumerateArray(),
+                    member => member.TryGetProperty("type", out var memberType) && memberType.GetString() == "null");
+            }
+        }
+
+        // OpenAPI 3.0: nullability down-converts to "nullable": true with a plain type,
+        // and is absent altogether for a non-nullable composition.
+        var serialized30 = SerializeSchemaInDocument(propertySchema, OpenApiSpecVersion.OpenApi3_0);
+        using (var json = JsonDocument.Parse(serialized30))
+        {
+            var schema = json.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("Test");
+            Assert.Equal("string", schema.GetProperty("type").GetString());
+            if (nullable)
+            {
+                Assert.True(schema.GetProperty("nullable").GetBoolean());
+            }
+            else
+            {
+                Assert.False(schema.TryGetProperty("nullable", out _));
+            }
+        }
     }
 
     [Fact]
@@ -1476,7 +1543,12 @@ public class JsonSerializerSchemaGeneratorTests
         var schema = subject.GenerateSchema(typeof(DescribedEnum), new SchemaRepository());
 
         Assert.Equal(JsonSchemaTypes.Integer, schema.Type);
-        Assert.Null(schema.Enum);
+
+        // The complete parent enum is kept alongside the oneOf: Swagger UI builds
+        // the dropdown for an enum parameter by merging only oneOf[0], so without
+        // it every choice but the first would be missing from the UI.
+        Assert.NotNull(schema.Enum);
+        Assert.Equal(["1", "2", "3"], schema.Enum.Select(value => value.ToJsonString()));
         Assert.NotNull(schema.OneOf);
         Assert.Equal(3, schema.OneOf.Count);
 
@@ -1503,6 +1575,8 @@ public class JsonSerializerSchemaGeneratorTests
 
         var schema = subject.GenerateSchema(typeof(IntEnumWithDuplicateValues), new SchemaRepository());
 
+        Assert.NotNull(schema.Enum);
+        Assert.Equal(["0", "1"], schema.Enum.Select(value => value.ToJsonString()));
         Assert.NotNull(schema.OneOf);
         Assert.Equal(
             ["Unknown", "PreferredName"],
@@ -1523,6 +1597,10 @@ public class JsonSerializerSchemaGeneratorTests
         var schema = subject.GenerateSchema(typeof(JsonConverterAnnotatedEnum), new SchemaRepository());
 
         Assert.Equal(JsonSchemaTypes.String, schema.Type);
+        Assert.NotNull(schema.Enum);
+        Assert.Equal(
+            ["\"Value1\"", "\"Value2\"", "\"X\""],
+            schema.Enum.Select(value => value.ToJsonString()));
         Assert.NotNull(schema.OneOf);
         Assert.Equal(
             ["\"Value1\"", "\"Value2\"", "\"X\""],
@@ -1545,6 +1623,11 @@ public class JsonSerializerSchemaGeneratorTests
         // The enclosing type must admit null as well as the null member of the
         // oneOf, otherwise "type": "integer" rejects null in OpenAPI 3.1.
         Assert.Equal(JsonSchemaTypes.Integer | JsonSchemaType.Null, schema.Type);
+
+        // The parent enum has to admit null too, or it would reject it on its own.
+        Assert.NotNull(schema.Enum);
+        Assert.Equal(["1", "2", "3"], schema.Enum.Take(3).Select(value => value.ToJsonString()));
+        Assert.Null(schema.Enum[3]);
         Assert.NotNull(schema.OneOf);
         Assert.Equal(4, schema.OneOf.Count);
         Assert.Equal(
@@ -1567,6 +1650,11 @@ public class JsonSerializerSchemaGeneratorTests
         var schema = subject.GenerateSchema(typeof(JsonConverterAnnotatedEnum?), new SchemaRepository());
 
         Assert.Equal(JsonSchemaTypes.String | JsonSchemaType.Null, schema.Type);
+        Assert.NotNull(schema.Enum);
+        Assert.Equal(
+            ["\"Value1\"", "\"Value2\"", "\"X\""],
+            schema.Enum.Take(3).Select(value => value.ToJsonString()));
+        Assert.Null(schema.Enum[3]);
         Assert.NotNull(schema.OneOf);
         Assert.Equal(4, schema.OneOf.Count);
         Assert.Equal(
@@ -2329,6 +2417,52 @@ public class JsonSerializerSchemaGeneratorTests
     {
         Assert.True(schema.Type.HasValue);
         Assert.Equal(expected, schema.Type.Value.HasFlag(JsonSchemaType.Null));
+    }
+
+    private static OpenApiSchema GenerateTypedCompositionPropertySchema(bool useOneOf, bool nullable)
+    {
+        var subject = Subject(configureGenerator: c =>
+        {
+            c.SupportNonNullableReferenceTypes = true;
+            if (useOneOf)
+            {
+                c.CustomTypeMappings.Add(typeof(CustomOneOfType), () => new OpenApiSchema
+                {
+                    Type = nullable ? JsonSchemaTypes.String : JsonSchemaTypes.String | JsonSchemaType.Null,
+                    OneOf =
+                    [
+                        new OpenApiSchema { Type = JsonSchemaTypes.String },
+                        new OpenApiSchema { Type = JsonSchemaType.Null },
+                    ]
+                });
+            }
+            else
+            {
+                c.CustomTypeMappings.Add(typeof(CustomAnyOfType), () => new OpenApiSchema
+                {
+                    Type = nullable ? JsonSchemaTypes.String : JsonSchemaTypes.String | JsonSchemaType.Null,
+                    AnyOf =
+                    [
+                        new OpenApiSchema { Type = JsonSchemaTypes.String },
+                        new OpenApiSchema { Type = JsonSchemaType.Null },
+                    ]
+                });
+            }
+        });
+        var schemaRepository = new SchemaRepository();
+
+        var (declaringType, propertyName) = (useOneOf, nullable) switch
+        {
+            (false, true) => (typeof(TypeWithNullableCustomAnyOfProperty), nameof(TypeWithNullableCustomAnyOfProperty.Property)),
+            (true, true) => (typeof(TypeWithNullableCustomOneOfProperty), nameof(TypeWithNullableCustomOneOfProperty.Property)),
+            (false, false) => (typeof(TypeWithNonNullableCustomAnyOfProperty), nameof(TypeWithNonNullableCustomAnyOfProperty.Property)),
+            _ => (typeof(TypeWithNonNullableCustomOneOfProperty), nameof(TypeWithNonNullableCustomOneOfProperty.Property)),
+        };
+
+        var referenceSchema = Assert.IsType<OpenApiSchemaReference>(subject.GenerateSchema(declaringType, schemaRepository));
+        var generatedSchema = schemaRepository.Schemas[referenceSchema.Reference.Id];
+
+        return Assert.IsType<OpenApiSchema>(generatedSchema.Properties[propertyName]);
     }
 
     private static OpenApiSchema GenerateNullableAllOfPropertySchema()

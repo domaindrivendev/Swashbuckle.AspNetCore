@@ -478,32 +478,44 @@ public class SchemaGenerator(
                 enumValues = enumValues.Append(null);
             }*/
 
+            schema.Enum = [.. enumValues
+                .Select(value => dataContract.JsonConverter(value))
+                .Distinct()
+                .Select(JsonModelFactory.CreateFromJson)];
+
             if (_generatorOptions.UseOneOfForEnums)
             {
                 // Use the annotated enumerations pattern from OpenAPI 3.1 so that each
                 // member can carry its own title and description.
                 // See https://spec.openapis.org/oas/v3.1.1.html#annotated-enumerations
+                // The complete parent "enum" above is kept alongside the annotations:
+                // Swagger UI builds the dropdown for an enum parameter by merging only
+                // oneOf[0], so without it every choice but the first would be missing.
                 schema.OneOf =
                 [
                     .. underlyingType
                         .GetFields(BindingFlags.Public | BindingFlags.Static)
                         .GroupBy(field => dataContract.JsonConverter(field.GetValue(null)))
-                        .Select(group => (IOpenApiSchema)new OpenApiSchema
+                        .Select(group =>
                         {
-                            Enum = [JsonModelFactory.CreateFromJson(group.Key)],
-                            Title = group.First().Name,
-                            Description = group
-                                .Select(field => field.GetCustomAttribute<DescriptionAttribute>()?.Description)
-                                .FirstOrDefault(description => !string.IsNullOrEmpty(description)),
+                            var fields = group.ToArray();
+                            var memberSchema = new OpenApiSchema
+                            {
+                                Enum = [JsonModelFactory.CreateFromJson(group.Key)],
+                                Title = fields[0].Name,
+                                Description = fields
+                                    .Select(field => field.GetCustomAttribute<DescriptionAttribute>()?.Description)
+                                    .FirstOrDefault(description => !string.IsNullOrEmpty(description)),
+                            };
+
+                            // Grouping is by serialized value, so distinct CLR values
+                            // can share a member schema. Record the group for the XML
+                            // comments filter, which cannot reconstruct it on its own.
+                            EnumMemberSchemaGroups.Register(memberSchema, fields);
+
+                            return (IOpenApiSchema)memberSchema;
                         }),
                 ];
-            }
-            else
-            {
-                schema.Enum = [.. enumValues
-                    .Select(value => dataContract.JsonConverter(value))
-                    .Distinct()
-                    .Select(JsonModelFactory.CreateFromJson)];
             }
         }
 
@@ -845,11 +857,13 @@ public class SchemaGenerator(
             {
                 TryAddNullSchema(anyOf);
                 WidenTypeToAllowNull(schema);
+                AddNullToEnum(schema);
             }
             else if (schema.OneOf is { Count: > 0 } oneOf)
             {
                 TryAddNullSchema(oneOf);
                 WidenTypeToAllowNull(schema);
+                AddNullToEnum(schema);
             }
             else if (schema.Type.HasValue)
             {
@@ -864,11 +878,13 @@ public class SchemaGenerator(
         {
             TryRemoveNullSchema(anyOf);
             ClearNullFromType(schema);
+            RemoveNullFromEnum(schema);
         }
         else if (schema.OneOf is { Count: > 0 } oneOf)
         {
             TryRemoveNullSchema(oneOf);
             ClearNullFromType(schema);
+            RemoveNullFromEnum(schema);
         }
         else if (schema.Type.HasValue)
         {
@@ -898,6 +914,23 @@ public class SchemaGenerator(
         {
             schema.Type &= ~JsonSchemaType.Null;
         }
+    }
+
+    private static void AddNullToEnum(OpenApiSchema schema)
+    {
+        // An annotated enum keeps the complete parent "enum" alongside its oneOf (see
+        // CreatePrimitiveSchema), and that array still has to be satisfied, so null has
+        // to be added to it as well as to the composition and the type.
+        if (schema.Enum is { Count: > 0 } enumValues && !enumValues.Contains(null))
+        {
+            enumValues.Add(null);
+        }
+    }
+
+    private static void RemoveNullFromEnum(OpenApiSchema schema)
+    {
+        // Mirror image of AddNullToEnum.
+        schema.Enum?.Remove(null);
     }
 
     private static void TryAddNullSchema(IList<IOpenApiSchema> schemas)
