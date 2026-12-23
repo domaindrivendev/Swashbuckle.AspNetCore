@@ -41,8 +41,12 @@ public class AnnotationsSchemaFilter(IServiceProvider serviceProvider) : ISchema
 
         if (schemaFilterAttribute != null)
         {
+            // This filter is a singleton that captures the root service provider, so a scope is needed to support filters with
+            // scoped dependencies. The scope must outlive the call to Apply() so those dependencies are not disposed too early.
+            using var scope = _serviceProvider.CreateScope();
+
             var filter = (ISchemaFilter)ActivatorUtilities.CreateInstance(
-                _serviceProvider,
+                scope.ServiceProvider,
                 schemaFilterAttribute.Type,
                 schemaFilterAttribute.Arguments);
 

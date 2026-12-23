@@ -297,6 +297,57 @@ public class AnnotationsSchemaFilterTests
         Assert.NotEmpty(schema.Extensions);
     }
 
+    [Fact]
+    public void GenerateSchema_AppliesFilterWithScopedDependency_IfTypeDecoratedWithFilterAttribute()
+    {
+        using var serviceProvider = new ServiceCollection()
+            .AddScoped<ScopedDependency>()
+            .AddSwaggerGen(options => options.EnableAnnotations())
+            .BuildServiceProvider(validateScopes: true);
+
+        var schemaRepository = new SchemaRepository();
+
+        serviceProvider.GetRequiredService<ISchemaGenerator>()
+            .GenerateSchema(typeof(TypeWithScopedSchemaFilter), schemaRepository);
+
+        var schema = schemaRepository.Schemas[nameof(TypeWithScopedSchemaFilter)];
+        Assert.Equal("Set by ScopedDependency", schema.Description);
+    }
+
+    [Fact]
+    public void Apply_DisposesScopedDependencyAfterFilterIsApplied_IfTypeDecoratedWithFilterAttribute()
+    {
+        var dependencies = new List<ScopedDependency>();
+
+        using var serviceProvider = new ServiceCollection()
+            .AddScoped(_ =>
+            {
+                var dependency = new ScopedDependency();
+                dependencies.Add(dependency);
+                return dependency;
+            })
+            .BuildServiceProvider(validateScopes: true);
+
+        var subject = new AnnotationsSchemaFilter(serviceProvider);
+
+        for (var i = 0; i < 2; i++)
+        {
+            var schema = new OpenApiSchema();
+            var context = new SchemaFilterContext(
+                type: typeof(TypeWithScopedSchemaFilter),
+                schemaGenerator: null,
+                schemaRepository: null);
+
+            // The filter throws if its dependency was disposed before it was applied.
+            subject.Apply(schema, context);
+
+            Assert.Equal("Set by ScopedDependency", schema.Description);
+        }
+
+        Assert.Equal(2, dependencies.Count);
+        Assert.All(dependencies, dependency => Assert.True(dependency.IsDisposed));
+    }
+
     private static SchemaFilterContext ContextForProperty(string propertyName)
         => ContextForProperty(typeof(TypeWithNullableComposedSchemas), propertyName);
 
@@ -332,6 +383,28 @@ public class AnnotationsSchemaFilterTests
 
         [SwaggerSchema(Nullable = false)]
         public object AllOfProperty { get; set; }
+    }
+
+    [SwaggerSchemaFilter(typeof(ScopedSchemaFilter))]
+    private class TypeWithScopedSchemaFilter;
+
+    private class ScopedSchemaFilter(ScopedDependency dependency) : ISchemaFilter
+    {
+        public void Apply(IOpenApiSchema schema, SchemaFilterContext context)
+            => schema.Description = dependency.GetDescription();
+    }
+
+    private sealed class ScopedDependency : IDisposable
+    {
+        public bool IsDisposed { get; private set; }
+
+        public string GetDescription()
+        {
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+            return "Set by ScopedDependency";
+        }
+
+        public void Dispose() => IsDisposed = true;
     }
 
     private static AnnotationsSchemaFilter Subject()
