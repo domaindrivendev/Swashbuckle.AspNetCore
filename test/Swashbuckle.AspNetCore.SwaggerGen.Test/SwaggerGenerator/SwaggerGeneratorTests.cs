@@ -1129,9 +1129,69 @@ public class SwaggerGeneratorTests
         Assert.Equal(3, schema.MaxLength);
     }
 
+    public static TheoryData<IRouteConstraint, string, string> StandaloneNumericRouteConstraints() => new()
+    {
+        { new MinRouteConstraint(1), "1", null },
+        { new MaxRouteConstraint(10), null, "10" },
+        { new RangeRouteConstraint(1, 10), "1", "10" },
+    };
+
+    [Theory]
+    [MemberData(nameof(StandaloneNumericRouteConstraints))]
+    public void GetSwagger_InfersInt64FromNumericRouteConstraint_IfApiParameterHasNoCorrespondingActionParameterOrTypeConstraint(
+        IRouteConstraint constraint,
+        string expectedMinimum,
+        string expectedMaximum)
+    {
+        var schema = GetSchemaForPathParameterWithNoActionParameter(constraint);
+
+        Assert.Equal(JsonSchemaTypes.Integer, schema.Type);
+        Assert.Equal("int64", schema.Format);
+        Assert.Equal(expectedMinimum, schema.Minimum);
+        Assert.Equal(expectedMaximum, schema.Maximum);
+    }
+
+    [Fact]
+    public void GetSwagger_PrefersTypeConstraintOverNumericRouteConstraint_IfApiParameterHasNoCorrespondingActionParameter()
+    {
+        var schema = GetSchemaForPathParameterWithNoActionParameter(new MinRouteConstraint(1), new IntRouteConstraint());
+
+        Assert.Equal(JsonSchemaTypes.Integer, schema.Type);
+        Assert.Equal("int32", schema.Format);
+        Assert.Equal("1", schema.Minimum);
+    }
+
+    [Fact]
+    public void GetSwagger_AppliesRouteConstraintsBeforeSchemaFilters_IfApiParameterHasNoCorrespondingActionParameter()
+    {
+        var filter = new MinimumSchemaFilter("5");
+
+        var schema = GetSchemaForPathParameterWithNoActionParameter(
+            [new IntRouteConstraint(), new MinRouteConstraint(1)],
+            schemaFilters: [filter]);
+
+        Assert.Equal("1", filter.OriginalMinimum);
+        Assert.Equal("5", schema.Minimum);
+    }
+
+    private sealed class MinimumSchemaFilter(string minimum) : ISchemaFilter
+    {
+        public string OriginalMinimum { get; private set; }
+
+        public void Apply(IOpenApiSchema schema, SchemaFilterContext context)
+        {
+            OriginalMinimum = schema.Minimum;
+            ((OpenApiSchema)schema).Minimum = minimum;
+        }
+    }
+
     private static IOpenApiSchema GetSchemaForPathParameterWithNoActionParameter(params IRouteConstraint[] constraints)
+        => GetSchemaForPathParameterWithNoActionParameter(constraints, schemaFilters: null);
+
+    private static IOpenApiSchema GetSchemaForPathParameterWithNoActionParameter(IRouteConstraint[] constraints, List<ISchemaFilter> schemaFilters)
     {
         var subject = Subject(
+            schemaFilters: schemaFilters,
             apiDescriptions:
             [
                 ApiDescriptionFactory.Create<FakeController>(

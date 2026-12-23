@@ -679,20 +679,23 @@ public class SwaggerGenerator(
     // A route parameter that isn't declared by the action has no model type, so its route constraints are the only source of type information
     private IOpenApiSchema GenerateSchemaFromRouteConstraints(ApiParameterRouteInfo routeInfo, SchemaRepository schemaRepository)
     {
-        var type = routeInfo?.Constraints?
+        var constraints = routeInfo?.Constraints?.ToList();
+
+        if (constraints is not { Count: > 0 })
+        {
+            return new OpenApiSchema { Type = JsonSchemaTypes.String };
+        }
+
+        var type = constraints
             .Select(GetRouteConstraintType)
             .FirstOrDefault((type) => type is not null);
 
-        var schema = type is not null
-            ? GenerateSchema(type, schemaRepository)
-            : new OpenApiSchema { Type = JsonSchemaTypes.String };
+        // The min, max and range constraints only match integers, but don't specify which type of integer
+        type ??= constraints.Any((constraint) => constraint is MinRouteConstraint or MaxRouteConstraint or RangeRouteConstraint)
+            ? typeof(long)
+            : typeof(string);
 
-        if (routeInfo?.Constraints is not null)
-        {
-            schema.ApplyRouteConstraints(routeInfo);
-        }
-
-        return schema;
+        return GenerateSchema(type, schemaRepository, routeInfo: routeInfo);
     }
 
     private static Type GetRouteConstraintType(IRouteConstraint constraint) => constraint switch
