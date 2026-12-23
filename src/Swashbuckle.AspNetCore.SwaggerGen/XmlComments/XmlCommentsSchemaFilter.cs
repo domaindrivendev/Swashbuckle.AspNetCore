@@ -1,4 +1,5 @@
-﻿using System.Xml.XPath;
+﻿using System.Reflection;
+using System.Xml.XPath;
 using Microsoft.OpenApi;
 
 namespace Swashbuckle.AspNetCore.SwaggerGen;
@@ -42,12 +43,26 @@ public class XmlCommentsSchemaFilter(IReadOnlyDictionary<string, XPathNavigator>
                 continue;
             }
 
-            var fieldMemberName = XmlCommentsNodeNameHelper.GetMemberNameForFieldOrProperty(field);
+            // Members with the same value are grouped into a single schema titled with
+            // the first name, so fall back to the aliases in that group: the summary
+            // may only be documented on one of them. The titled member wins if it has
+            // a summary of its own.
+            var value = field.GetValue(null);
+            var candidates = new[] { field }.Concat(
+                enumType
+                    .GetFields(BindingFlags.Public | BindingFlags.Static)
+                    .Where(alias => alias != field && Equals(alias.GetValue(null), value)));
 
-            if (_xmlDocMembers.TryGetValue(fieldMemberName, out var memberNode) &&
-                memberNode.SelectFirstChild("summary") is { } summaryNode)
+            foreach (var candidate in candidates)
             {
-                memberSchema.Description = XmlCommentsTextHelper.Humanize(summaryNode.InnerXml, _options?.XmlCommentEndOfLine);
+                var fieldMemberName = XmlCommentsNodeNameHelper.GetMemberNameForFieldOrProperty(candidate);
+
+                if (_xmlDocMembers.TryGetValue(fieldMemberName, out var memberNode) &&
+                    memberNode.SelectFirstChild("summary") is { } summaryNode)
+                {
+                    memberSchema.Description = XmlCommentsTextHelper.Humanize(summaryNode.InnerXml, _options?.XmlCommentEndOfLine);
+                    break;
+                }
             }
         }
     }

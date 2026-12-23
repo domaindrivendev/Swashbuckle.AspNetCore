@@ -302,6 +302,43 @@ public class XmlCommentsSchemaFilterTests
             schema.OneOf.Cast<OpenApiSchema>().Select(member => member.Description));
     }
 
+    [Fact]
+    public void Apply_SetsEnumMemberDescription_FromAliasSummaryTag()
+    {
+        // Arrange
+        // PreferredName and OldNameForBackwardsCompatibility share a value, so they
+        // are grouped into one schema titled PreferredName. The summary is only on
+        // the alias, and must not be lost.
+        var filter = Subject(
+            """
+            <doc>
+              <members>
+                <member name="F:Swashbuckle.AspNetCore.TestSupport.IntEnumWithDuplicateValues.OldNameForBackwardsCompatibility">
+                  <summary>Summary for the alias</summary>
+                </member>
+              </members>
+            </doc>
+            """);
+
+        var schema = new OpenApiSchema
+        {
+            OneOf =
+            [
+                new OpenApiSchema { Title = nameof(IntEnumWithDuplicateValues.Unknown) },
+                new OpenApiSchema { Title = nameof(IntEnumWithDuplicateValues.PreferredName) },
+            ],
+        };
+        var filterContext = new SchemaFilterContext(typeof(IntEnumWithDuplicateValues), null, null);
+
+        // Act
+        filter.Apply(schema, filterContext);
+
+        // Assert
+        Assert.Equal(
+            [null, "Summary for the alias"],
+            schema.OneOf.Cast<OpenApiSchema>().Select(member => member.Description));
+    }
+
     private static XmlCommentsSchemaFilter Subject()
     {
         using var xml = File.OpenText(typeof(FakeControllerWithXmlComments).Assembly.GetName().Name + ".xml");

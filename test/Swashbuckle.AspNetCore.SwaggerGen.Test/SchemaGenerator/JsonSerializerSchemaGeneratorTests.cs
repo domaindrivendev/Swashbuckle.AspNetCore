@@ -1530,6 +1530,52 @@ public class JsonSerializerSchemaGeneratorTests
     }
 
     [Fact]
+    public void GenerateSchema_SupportsOption_UseOneOfForEnums_WithNullableIntegerEnum()
+    {
+        var subject = Subject(
+            configureGenerator: c =>
+            {
+                c.UseInlineDefinitionsForEnums = true;
+                c.UseOneOfForEnums = true;
+            }
+        );
+
+        var schema = subject.GenerateSchema(typeof(DescribedEnum?), new SchemaRepository());
+
+        // The enclosing type must admit null as well as the null member of the
+        // oneOf, otherwise "type": "integer" rejects null in OpenAPI 3.1.
+        Assert.Equal(JsonSchemaTypes.Integer | JsonSchemaType.Null, schema.Type);
+        Assert.NotNull(schema.OneOf);
+        Assert.Equal(4, schema.OneOf.Count);
+        Assert.Equal(
+            ["1", "2", "3"],
+            schema.OneOf.Take(3).Cast<OpenApiSchema>().Select(member => Assert.Single(member.Enum).ToJsonString()));
+        Assert.Equal(JsonSchemaType.Null, schema.OneOf[3].Type);
+    }
+
+    [Fact]
+    public void GenerateSchema_SupportsOption_UseOneOfForEnums_WithNullableStringEnum()
+    {
+        var subject = Subject(
+            configureGenerator: c =>
+            {
+                c.UseInlineDefinitionsForEnums = true;
+                c.UseOneOfForEnums = true;
+            }
+        );
+
+        var schema = subject.GenerateSchema(typeof(JsonConverterAnnotatedEnum?), new SchemaRepository());
+
+        Assert.Equal(JsonSchemaTypes.String | JsonSchemaType.Null, schema.Type);
+        Assert.NotNull(schema.OneOf);
+        Assert.Equal(4, schema.OneOf.Count);
+        Assert.Equal(
+            ["\"Value1\"", "\"Value2\"", "\"X\""],
+            schema.OneOf.Take(3).Cast<OpenApiSchema>().Select(member => Assert.Single(member.Enum).ToJsonString()));
+        Assert.Equal(JsonSchemaType.Null, schema.OneOf[3].Type);
+    }
+
+    [Fact]
     public void TypeWithNullableContextAnnotated_IsAnnotated()
     {
         // This is a sanity check to ensure that TypeWithNullableContextAnnotated
