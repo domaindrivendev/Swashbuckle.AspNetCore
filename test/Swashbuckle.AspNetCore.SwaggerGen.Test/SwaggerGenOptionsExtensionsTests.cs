@@ -63,6 +63,7 @@ public static class SwaggerGenOptionsExtensionsTests
         var defaultMapping = new Func<Type, Type>((baseType) => baseType);
         options.SelectDiscriminatorDefaultMappingUsing(defaultMapping);
         options.UseAllOfToExtendReferenceSchemas();
+        options.UseOneOfForNullableObjectReferences();
         options.SupportNonNullableReferenceTypes();
         options.NonNullableReferenceTypesAsRequired();
 
@@ -79,6 +80,7 @@ public static class SwaggerGenOptionsExtensionsTests
         Assert.Same(defaultMapping, generator.DiscriminatorDefaultMappingSelector);
         Assert.Same(name, generator.DiscriminatorValueSelector);
         Assert.True(generator.UseAllOfToExtendReferenceSchemas);
+        Assert.True(generator.UseOneOfForNullableObjectReferences);
         Assert.True(generator.SupportNonNullableReferenceTypes);
         Assert.True(generator.NonNullableReferenceTypesAsRequired);
     }

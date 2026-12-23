@@ -758,6 +758,24 @@ application uses:
 - `System.Text.Json` does not support `[EnumMember]`. Use [`[JsonStringEnumMemberName]`](https://learn.microsoft.com/dotnet/api/system.text.json.serialization.jsonstringenummembernameattribute) instead (.NET 9 and later).
 - `Newtonsoft.Json` supports [`[EnumMember]`](https://www.newtonsoft.com/json/help/html/T_Newtonsoft_Json_Converters_StringEnumConverter.htm) when you use `StringEnumConverter`.
 
+## Nullable Object References
+
+When a model has both `Address` and `Address?` properties, only the latter should accept `null`.
+In OpenAPI 3.0, adding `nullable: true` next to `allOf` cannot relax the constraints of the referenced schema.
+
+Enable `options.UseOneOfForNullableObjectReferences()` in `AddSwaggerGen` to describe nullable object properties
+with `oneOf`. Enable `options.SupportNonNullableReferenceTypes()` to distinguish `Address` from `Address?`.
+If neither this setting nor `NonNullableReferenceTypesAsRequired()` is enabled, both properties are treated
+as nullable by default. A property marked with `[Required]` is excluded.
+
+In OpenAPI 3.x, the first alternative references `Address`.
+The second uses `enum: [null]` and `not` with the same reference so it matches `null` only when `Address` rejects it.
+Swagger 2.0 uses `allOf` with the reference and `x-nullable: true` on the property.
+
+This option takes precedence over `UseAllOfToExtendReferenceSchemas()` for direct references to objects in model
+properties. It leaves the shared schema, enum references, list items (`List<Address?>`), dictionary values
+(`Dictionary<string, Address?>`) and nullable return types unchanged.
+
 ## Override Schema for Specific Types
 
 Out-of-the-box, Swashbuckle.AspNetCore performs a best-effort generating JSON schemas that accurately describe your request and response payloads.

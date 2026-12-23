@@ -2,7 +2,11 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.OpenApi;
+using Newtonsoft.Json;
+using Swashbuckle.AspNetCore.Swagger;
 
 namespace Swashbuckle.AspNetCore.IntegrationTests;
 
@@ -103,6 +107,57 @@ public partial class CodeGenerationTests(ITestOutputHelper outputHelper)
                         "RequestAdapter.BaseUrl = \"file://{TempPath}\";");
                 }
             });
+    }
+
+    [Theory]
+    [InlineData(ClientGeneratorTool.Kiota, OpenApiSpecVersion.OpenApi2_0, "KiotaTests.Models")]
+    [InlineData(ClientGeneratorTool.Kiota, OpenApiSpecVersion.OpenApi3_0, "KiotaTests.Models")]
+    [InlineData(ClientGeneratorTool.Kiota, OpenApiSpecVersion.OpenApi3_1, "KiotaTests.Models")]
+    [InlineData(ClientGeneratorTool.NSwag, OpenApiSpecVersion.OpenApi2_0, "NSwagTests")]
+    [InlineData(ClientGeneratorTool.NSwag, OpenApiSpecVersion.OpenApi3_0, "NSwagTests")]
+    [InlineData(ClientGeneratorTool.NSwag, OpenApiSpecVersion.OpenApi3_1, "NSwagTests")]
+    public async Task NullableObjectReference_PreservesChildType(
+        ClientGeneratorTool tool,
+        OpenApiSpecVersion version,
+        string modelNamespace)
+    {
+        using var application = new TestApplication<MinimalAppWithNullableEnums.Program>();
+        using var configured = application.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.ConfigureSwaggerGen(options => options.UseOneOfForNullableObjectReferences())));
+        var document = configured.Services.GetRequiredService<ISwaggerProvider>().GetSwagger("v1");
+        var parent = document.Components.Schemas["Parent"];
+        Assert.NotNull(parent.Properties["child"].OneOf);
+
+        // A required property must be present, but its value can still be null.
+        parent.Required.Add("child");
+
+        using var writer = new StringWriter();
+        document.SerializeAs(version, new OpenApiJsonWriter(writer));
+
+        var generator = new ClientGenerator(outputHelper);
+        using var project = await generator.GenerateFromStringAsync(tool, writer.ToString());
+
+        // A client can compile even if the generator replaced Child with an untyped value.
+        await File.WriteAllTextAsync(Path.Combine(project.Path, "Check.cs"), $$"""
+            namespace Swashbuckle.AspNetCore.IntegrationTests.{{modelNamespace}};
+
+            static class Check
+            {
+                public static Child? GetChild(Parent parent) => parent.Child;
+                public static void SetChild(Parent parent, Child child) => parent.Child = child;
+            }
+            """, TestContext.Current.CancellationToken);
+        await generator.CompileAsync(project.Path);
+
+        if (tool == ClientGeneratorTool.NSwag)
+        {
+            var path = Assert.Single(Directory.EnumerateFiles(
+                Path.Combine(project.Path, "bin"), "GeneratedOpenApiClient.dll", SearchOption.AllDirectories));
+            var assembly = Assembly.Load(await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
+            var type = assembly.GetType($"Swashbuckle.AspNetCore.IntegrationTests.{modelNamespace}.Parent", throwOnError: true);
+            Assert.NotNull(JsonConvert.DeserializeObject("""{"child":null}""", type));
+            Assert.Throws<JsonSerializationException>(() => JsonConvert.DeserializeObject("{}", type));
+        }
     }
 
     [Fact]

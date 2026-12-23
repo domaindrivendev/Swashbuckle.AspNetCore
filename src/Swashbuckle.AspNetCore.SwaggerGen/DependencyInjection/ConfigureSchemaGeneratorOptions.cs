@@ -33,6 +33,7 @@ internal class ConfigureSchemaGeneratorOptions(
         target.DiscriminatorValueSelector = source.DiscriminatorValueSelector;
         target.DiscriminatorDefaultMappingSelector = source.DiscriminatorDefaultMappingSelector;
         target.UseAllOfToExtendReferenceSchemas = source.UseAllOfToExtendReferenceSchemas;
+        target.UseOneOfForNullableObjectReferences = source.UseOneOfForNullableObjectReferences;
         target.SupportNonNullableReferenceTypes = source.SupportNonNullableReferenceTypes;
         target.NonNullableReferenceTypesAsRequired = source.NonNullableReferenceTypesAsRequired;
         target.SchemaFilters = [.. source.SchemaFilters];
