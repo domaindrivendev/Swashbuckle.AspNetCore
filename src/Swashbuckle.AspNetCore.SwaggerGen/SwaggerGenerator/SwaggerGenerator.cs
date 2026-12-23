@@ -8,6 +8,8 @@ using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Constraints;
 using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.Annotations;
 using Swashbuckle.AspNetCore.Swagger;
@@ -652,7 +654,7 @@ public class SwaggerGenerator(
                 apiParameter.PropertyInfo(),
                 apiParameter.ParameterInfo(),
                 apiParameter.RouteInfo)
-            : new OpenApiSchema { Type = JsonSchemaTypes.String };
+            : GenerateSchemaFromRouteConstraints(apiParameter.RouteInfo, schemaRepository);
 
         var description = schema.Description;
         if (string.IsNullOrEmpty(description) &&
@@ -673,6 +675,41 @@ public class SwaggerGenerator(
             Style = GetParameterStyle(type, apiParameter.Source)
         };
     }
+
+    // A route parameter that isn't declared by the action has no model type, so its route constraints are the only source of type information
+    private IOpenApiSchema GenerateSchemaFromRouteConstraints(ApiParameterRouteInfo routeInfo, SchemaRepository schemaRepository)
+    {
+        var constraints = routeInfo?.Constraints?.ToList();
+
+        if (constraints is not { Count: > 0 })
+        {
+            return new OpenApiSchema { Type = JsonSchemaTypes.String };
+        }
+
+        var type = constraints
+            .Select(GetRouteConstraintType)
+            .FirstOrDefault((type) => type is not null);
+
+        // The min, max and range constraints only match integers, but don't specify which type of integer
+        type ??= constraints.Any((constraint) => constraint is MinRouteConstraint or MaxRouteConstraint or RangeRouteConstraint)
+            ? typeof(long)
+            : typeof(string);
+
+        return GenerateSchema(type, schemaRepository, routeInfo: routeInfo);
+    }
+
+    private static Type GetRouteConstraintType(IRouteConstraint constraint) => constraint switch
+    {
+        BoolRouteConstraint => typeof(bool),
+        DateTimeRouteConstraint => typeof(DateTime),
+        DecimalRouteConstraint => typeof(decimal),
+        DoubleRouteConstraint => typeof(double),
+        FloatRouteConstraint => typeof(float),
+        GuidRouteConstraint => typeof(Guid),
+        IntRouteConstraint => typeof(int),
+        LongRouteConstraint => typeof(long),
+        _ => null,
+    };
 
     private static ParameterStyle? GetParameterStyle(Type type, BindingSource source)
     {
