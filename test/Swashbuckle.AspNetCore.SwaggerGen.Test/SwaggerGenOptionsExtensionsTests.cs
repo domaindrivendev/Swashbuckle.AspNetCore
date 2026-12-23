@@ -57,6 +57,7 @@ public static class SwaggerGenOptionsExtensionsTests
         options.IgnoreObsoleteProperties();
         options.UseAllOfForInheritance();
         options.UseOneOfForPolymorphism();
+        options.UseOneOfForEnums();
         options.SelectSubTypesUsing(subTypes);
         options.SelectDiscriminatorNameUsing(name);
         options.SelectDiscriminatorValueUsing(name);
@@ -74,6 +75,7 @@ public static class SwaggerGenOptionsExtensionsTests
         Assert.True(generator.IgnoreObsoleteProperties);
         Assert.True(generator.UseAllOfForInheritance);
         Assert.True(generator.UseOneOfForPolymorphism);
+        Assert.True(generator.UseOneOfForEnums);
         Assert.Same(subTypes, generator.SubTypesSelector);
         Assert.Same(name, generator.DiscriminatorNameSelector);
         Assert.Same(defaultMapping, generator.DiscriminatorDefaultMappingSelector);

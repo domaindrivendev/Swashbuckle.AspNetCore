@@ -1,4 +1,5 @@
-﻿using System.Xml.XPath;
+﻿using System.Reflection;
+using System.Xml.XPath;
 using Microsoft.OpenApi;
 
 namespace Swashbuckle.AspNetCore.SwaggerGen;
@@ -15,6 +16,65 @@ public class XmlCommentsSchemaFilter(IReadOnlyDictionary<string, XPathNavigator>
         if (context.MemberInfo != null)
         {
             ApplyMemberTags(schema, context);
+        }
+
+        ApplyEnumMemberTags(schema, context);
+    }
+
+    private void ApplyEnumMemberTags(IOpenApiSchema schema, SchemaFilterContext context)
+    {
+        if (schema is not OpenApiSchema { OneOf: { Count: > 0 } oneOf })
+        {
+            return;
+        }
+
+        var enumType = Nullable.GetUnderlyingType(context.Type) ?? context.Type;
+
+        if (!enumType.IsEnum)
+        {
+            return;
+        }
+
+        foreach (var memberSchema in oneOf.OfType<OpenApiSchema>())
+        {
+            if (memberSchema.Title is not { Length: > 0 } memberName ||
+                enumType.GetField(memberName) is not { } field)
+            {
+                continue;
+            }
+
+            // Members that serialize to the same value are grouped into a single schema
+            // titled with the first name, so fall back to the rest of that group: the
+            // summary may only be documented on one of them. The titled member wins if
+            // it has a summary of its own. Grouping is by serialized value, which a
+            // custom converter can make differ from the CLR values, so prefer the group
+            // recorded by the schema generator and only reconstruct it from equal CLR
+            // values for schemas that did not come from there.
+            IEnumerable<FieldInfo> candidates;
+            if (EnumMemberSchemaGroups.TryGet(memberSchema, out var group))
+            {
+                candidates = group;
+            }
+            else
+            {
+                var value = field.GetValue(null);
+                candidates = new[] { field }.Concat(
+                    enumType
+                        .GetFields(BindingFlags.Public | BindingFlags.Static)
+                        .Where(alias => alias != field && Equals(alias.GetValue(null), value)));
+            }
+
+            foreach (var candidate in candidates)
+            {
+                var fieldMemberName = XmlCommentsNodeNameHelper.GetMemberNameForFieldOrProperty(candidate);
+
+                if (_xmlDocMembers.TryGetValue(fieldMemberName, out var memberNode) &&
+                    memberNode.SelectFirstChild("summary") is { } summaryNode)
+                {
+                    memberSchema.Description = XmlCommentsTextHelper.Humanize(summaryNode.InnerXml, _options?.XmlCommentEndOfLine);
+                    break;
+                }
+            }
         }
     }
 

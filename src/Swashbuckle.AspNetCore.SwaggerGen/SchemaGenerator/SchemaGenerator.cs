@@ -456,7 +456,7 @@ public class SchemaGenerator(
             (modelType.IsConstructedGenericType && _generatorOptions.CustomTypeMappings.TryGetValue(modelType.GetGenericTypeDefinition(), out schemaFactory));
     }
 
-    private static OpenApiSchema CreatePrimitiveSchema(DataContract dataContract)
+    private OpenApiSchema CreatePrimitiveSchema(DataContract dataContract)
     {
         var schema = new OpenApiSchema
         {
@@ -480,8 +480,43 @@ public class SchemaGenerator(
 
             schema.Enum = [.. enumValues
                 .Select(value => dataContract.JsonConverter(value))
-                .Distinct()
+                .DistinctBy(CanonicalJsonValue)
                 .Select(JsonModelFactory.CreateFromJson)];
+
+            if (_generatorOptions.UseOneOfForEnums)
+            {
+                // Use the annotated enumerations pattern from OpenAPI 3.1 so that each
+                // member can carry its own title and description.
+                // See https://spec.openapis.org/oas/v3.1.1.html#annotated-enumerations
+                // The complete parent "enum" above is kept alongside the annotations:
+                // Swagger UI builds the dropdown for an enum parameter by merging only
+                // oneOf[0], so without it every choice but the first would be missing.
+                schema.OneOf =
+                [
+                    .. underlyingType
+                        .GetFields(BindingFlags.Public | BindingFlags.Static)
+                        .GroupBy(field => CanonicalJsonValue(dataContract.JsonConverter(field.GetValue(null))))
+                        .Select(group =>
+                        {
+                            var fields = group.ToArray();
+                            var memberSchema = new OpenApiSchema
+                            {
+                                Enum = [JsonModelFactory.CreateFromJson(group.Key)],
+                                Title = fields[0].Name,
+                                Description = fields
+                                    .Select(field => field.GetCustomAttribute<DescriptionAttribute>()?.Description)
+                                    .FirstOrDefault(description => !string.IsNullOrEmpty(description)),
+                            };
+
+                            // Grouping is by serialized value, so distinct CLR values
+                            // can share a member schema. Record the group for the XML
+                            // comments filter, which cannot reconstruct it on its own.
+                            EnumMemberSchemaGroups.Register(memberSchema, fields);
+
+                            return (IOpenApiSchema)memberSchema;
+                        }),
+                ];
+            }
         }
 
         return schema;
@@ -802,7 +837,8 @@ public class SchemaGenerator(
         // Where nullability is recorded depends on the shape of the schema, and each branch
         // below has a mirror image in the non-nullable case:
         //   * allOf: on "type", as adding a null member breaks the OpenAPI 3.0 output
-        //   * anyOf/oneOf: as an extra "null" member, as the composition constrains the value
+        //   * anyOf/oneOf: as an extra "null" member, as the composition constrains the value,
+        //     plus on "type" when one is present (see below)
         //   * otherwise: on "type", but only when a concrete type is already present
         if (nullable)
         {
@@ -820,10 +856,14 @@ public class SchemaGenerator(
             else if (schema.AnyOf is { Count: > 0 } anyOf)
             {
                 TryAddNullSchema(anyOf);
+                WidenTypeToAllowNull(schema);
+                AddNullToEnum(schema);
             }
             else if (schema.OneOf is { Count: > 0 } oneOf)
             {
                 TryAddNullSchema(oneOf);
+                WidenTypeToAllowNull(schema);
+                AddNullToEnum(schema);
             }
             else if (schema.Type.HasValue)
             {
@@ -837,25 +877,93 @@ public class SchemaGenerator(
         else if (schema.AnyOf is { Count: > 0 } anyOf)
         {
             TryRemoveNullSchema(anyOf);
+            ClearNullFromType(schema);
+            RemoveNullFromEnum(schema);
         }
         else if (schema.OneOf is { Count: > 0 } oneOf)
         {
             TryRemoveNullSchema(oneOf);
+            ClearNullFromType(schema);
+            RemoveNullFromEnum(schema);
         }
         else if (schema.Type.HasValue)
         {
             // An allOf composition falls through to here, as "type" is where the
             // nullable case above records its nullability.
+            ClearNullFromType(schema);
+        }
+    }
+
+    private static void WidenTypeToAllowNull(OpenApiSchema schema)
+    {
+        // A "type" alongside anyOf/oneOf still has to be satisfied in OpenAPI 3.1, so
+        // e.g. an inline nullable enum ("type": "integer" with a oneOf of its members
+        // plus a null member) would reject null unless the type is widened too. With
+        // no "type" there is nothing to widen: setting it to "null" alone would
+        // restrict the value to null only.
+        if (schema.Type.HasValue)
+        {
+            schema.Type |= JsonSchemaType.Null;
+        }
+    }
+
+    private static void ClearNullFromType(OpenApiSchema schema)
+    {
+        // Mirror image of WidenTypeToAllowNull.
+        if (schema.Type.HasValue)
+        {
             schema.Type &= ~JsonSchemaType.Null;
         }
     }
 
+    private static void AddNullToEnum(OpenApiSchema schema)
+    {
+        // An annotated enum keeps the complete parent "enum" alongside its oneOf (see
+        // CreatePrimitiveSchema), and that array still has to be satisfied, so null has
+        // to be added to it as well as to the composition and the type.
+        if (schema.Enum is { Count: > 0 } enumValues && !enumValues.Contains(null))
+        {
+            enumValues.Add(null);
+        }
+    }
+
+    private static void RemoveNullFromEnum(OpenApiSchema schema)
+    {
+        // Mirror image of AddNullToEnum.
+        schema.Enum?.Remove(null);
+    }
+
     private static void TryAddNullSchema(IList<IOpenApiSchema> schemas)
     {
-        if (!schemas.Any(static s => s.Type is { } type && type.HasFlag(JsonSchemaType.Null)))
+        // A converter can serialize an enum member as null, giving a branch whose
+        // enum is [null] with no type. Adding a second null branch would make
+        // oneOf reject null (it would match both), so treat that as present.
+        if (!schemas.Any(static s =>
+                (s.Type is { } type && type.HasFlag(JsonSchemaType.Null)) ||
+                (s.Enum is { Count: > 0 } values && values.Contains(null))))
         {
             schemas.Add(new OpenApiSchema { Type = JsonSchemaType.Null });
         }
+    }
+
+    // JSON Schema equality is by value, so 1, 1.0 and 1e0 are the same enum
+    // value even though a converter may spell them differently. Grouping by
+    // the raw spelling would create overlapping oneOf branches.
+    private static string CanonicalJsonValue(string json)
+    {
+        if (json is null)
+        {
+            return "null";
+        }
+
+        var node = System.Text.Json.Nodes.JsonNode.Parse(json);
+        if (node is System.Text.Json.Nodes.JsonValue value &&
+            value.TryGetValue<decimal>(out var number))
+        {
+            return number.ToString("0.############################", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return node?.ToJsonString() ?? "null";
     }
 
     private static void TryRemoveNullSchema(IList<IOpenApiSchema> schemas)
