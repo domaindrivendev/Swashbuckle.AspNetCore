@@ -1,1 +1,1 @@
-﻿
+﻿Swashbuckle.AspNetCore.Annotations.AnnotationsDocumentFilter.AnnotationsDocumentFilter(Microsoft.Extensions.Options.IOptions<Swashbuckle.AspNetCore.SwaggerGen.SwaggerGenOptions> swaggerGenOptionsAccessor) -> void

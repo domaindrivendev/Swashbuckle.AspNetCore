@@ -279,8 +279,8 @@ public class ItemsController
 <!-- markdownlint-enable MD031 MD033 -->
 
 > [!NOTE]
-> This will add the above description specifically to the tag named `Items`. Therefore, you should avoid using this attribute
-> if you're tagging Operations with something other than the controller name - e.g. if you're customizing the tagging behavior with `TagActionsBy`.
+> By default, this adds the description to the tag named `Items`. When `TagActionsBy` is configured, the metadata is
+> applied to the tag(s) selected for the controller's actions instead.
 
 ## List Known Subtypes for Inheritance and Polymorphism
 

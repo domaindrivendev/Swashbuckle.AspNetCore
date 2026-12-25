@@ -1,12 +1,8 @@
 ﻿namespace Swashbuckle.AspNetCore.Annotations;
 
 /// <summary>
-/// Adds Tag metadata for a given controller (i.e. the controller name tag)
+/// Adds Tag metadata for the tags applied to a controller's actions.
 /// </summary>
-/// <remarks>
-/// Don't use this attribute if you're tagging Operations with something other than controller name
-/// e.g. if you're customizing the tagging behavior with TagActionsBy.
-/// </remarks>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false)]
 public class SwaggerTagAttribute(string description = null, string externalDocsUrl = null) : Attribute
 {
