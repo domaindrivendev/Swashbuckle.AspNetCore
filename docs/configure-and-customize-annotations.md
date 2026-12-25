@@ -279,8 +279,9 @@ public class ItemsController
 <!-- markdownlint-enable MD031 MD033 -->
 
 > [!NOTE]
-> This will add the above description specifically to the tag named `Items`. Therefore, you should avoid using this attribute
-> if you're tagging Operations with something other than the controller name - e.g. if you're customizing the tagging behavior with `TagActionsBy`.
+> By default, this adds the metadata to the tag named `Items`, or to the tag(s) specified via `[Tags]` (`ITagsMetadata`) if present.
+> When `TagActionsBy` is configured, the metadata is applied to the tag(s) selected for the controller's actions instead.
+> If multiple controllers annotated with `[SwaggerTag]` share a tag, the metadata from the first controller is used.
 
 ## List Known Subtypes for Inheritance and Polymorphism
 

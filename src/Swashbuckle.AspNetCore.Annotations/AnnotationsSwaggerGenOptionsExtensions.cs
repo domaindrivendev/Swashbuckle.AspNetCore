@@ -1,4 +1,4 @@
-﻿using System.Text.Json.Serialization;
+using System.Text.Json.Serialization;
 using Swashbuckle.AspNetCore.Annotations;
 using Swashbuckle.AspNetCore.SwaggerGen;
 
@@ -21,7 +21,7 @@ public static class AnnotationsSwaggerGenOptionsExtensions
         options.ParameterFilter<AnnotationsParameterFilter>();
         options.RequestBodyFilter<AnnotationsRequestBodyFilter>();
         options.OperationFilter<AnnotationsOperationFilter>();
-        options.DocumentFilter<AnnotationsDocumentFilter>();
+        options.AddDocumentFilterInstance(new AnnotationsDocumentFilter(options.SwaggerGeneratorOptions));
 
         if (enableAnnotationsForInheritance || enableAnnotationsForPolymorphism)
         {
