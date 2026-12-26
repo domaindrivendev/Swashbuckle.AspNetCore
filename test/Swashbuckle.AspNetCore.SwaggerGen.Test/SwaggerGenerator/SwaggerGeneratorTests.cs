@@ -948,6 +948,27 @@ public class SwaggerGeneratorTests
         Assert.Equal(expectedRequired, parameter.Required);
     }
 
+    [Fact]
+    public void GetSwagger_KeepsParameterRequired_IfNestedPathCannotBeResolved()
+    {
+        // The parent's binder name comes from its metadata type, so "renamed" does not match a property of the model
+        var subject = Subject(
+            apiDescriptions:
+            [
+                CreateNestedParameterApiDescription(
+                    nameof(FakeController.ActionWithNestedTypeRenamedInMetadataTypeFromQuery),
+                    BindingSource.Query,
+                    "renamed.Prop")
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        var parameter = Assert.Single(operation.Parameters);
+        Assert.True(parameter.Required);
+    }
+
     private static ApiDescription CreateNestedParameterApiDescription(
         string actionName,
         BindingSource source,

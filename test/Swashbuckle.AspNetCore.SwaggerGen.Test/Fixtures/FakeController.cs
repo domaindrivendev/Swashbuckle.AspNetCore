@@ -173,6 +173,21 @@ public class FakeController
         [Required] TypeWithNestedRequiredProperty Mandatory,
         TypeWithNestedRequiredProperty Optional) : BaseRecordWithNestedTypes(Mandatory, Optional);
 
+    [ModelMetadataType(typeof(TypeWithNestedTypeRenamedInMetadataTypeMetadata))]
+    public class TypeWithNestedTypeRenamedInMetadataType
+    {
+        public TypeWithNestedRequiredProperty Optional { get; set; }
+    }
+
+    public class TypeWithNestedTypeRenamedInMetadataTypeMetadata
+    {
+        [FromQuery(Name = "renamed")]
+        public TypeWithNestedRequiredProperty Optional { get; set; }
+    }
+
+    public void ActionWithNestedTypeRenamedInMetadataTypeFromQuery([FromQuery] TypeWithNestedTypeRenamedInMetadataType param)
+    { }
+
     public void ActionWithRecordNestedTypesFromQuery([FromQuery] RecordWithNestedTypes param)
     { }
 
