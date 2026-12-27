@@ -13,12 +13,14 @@ public class XmlCommentsDocumentFilter(IReadOnlyDictionary<string, XPathNavigato
 
     public void Apply(OpenApiDocument swaggerDoc, DocumentFilterContext context)
     {
-        // Collect (unique) controller names and types in a dictionary
+        // Collect (unique) pairs of tag names and controller types, as multiple controllers can share the same tag
         var controllerNamesAndTypes = context.ApiDescriptions
             .Select(apiDesc => new { ApiDesc = apiDesc, ActionDesc = apiDesc.ActionDescriptor as ControllerActionDescriptor })
             .Where(x => x.ActionDesc != null)
-            .GroupBy(x => _options?.TagsSelector(x.ApiDesc).FirstOrDefault() ?? x.ActionDesc.ControllerName)
-            .Select(group => new KeyValuePair<string, Type>(group.Key, group.First().ActionDesc.ControllerTypeInfo.AsType()));
+            .Select(x => new KeyValuePair<string, Type>(
+                _options?.TagsSelector(x.ApiDesc).FirstOrDefault() ?? x.ActionDesc.ControllerName,
+                x.ActionDesc.ControllerTypeInfo.AsType()))
+            .Distinct();
 
         foreach (var nameAndType in controllerNamesAndTypes)
         {
