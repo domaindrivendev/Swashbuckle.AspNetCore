@@ -248,45 +248,40 @@ public class JsonSerializerDataContractResolver : ISerializerDataContractResolve
 
         var applicableProperties = publicProperties
             .Where(property =>
-            {
-                // .NET 5 introduces JsonIgnoreAttribute.Condition which should be honored
-                bool isIgnoredViaNet5Attribute = true;
-
-                JsonIgnoreAttribute jsonIgnoreAttribute = property.GetCustomAttribute<JsonIgnoreAttribute>();
-                if (jsonIgnoreAttribute != null)
-                {
-                    isIgnoredViaNet5Attribute = jsonIgnoreAttribute.Condition switch
-                    {
-                        JsonIgnoreCondition.Never => false,
-                        JsonIgnoreCondition.Always => true,
-                        JsonIgnoreCondition.WhenWritingDefault => false,
-                        JsonIgnoreCondition.WhenWritingNull => false,
-                        _ => true
-                    };
-                }
-
-                return
-                    (property.IsPubliclyReadable() || property.IsPubliclyWritable()) &&
-                    !(property.GetIndexParameters().Length > 0) &&
-                    !(property.HasAttribute<JsonIgnoreAttribute>() && isIgnoredViaNet5Attribute) &&
-                    !property.HasAttribute<SwaggerIgnoreAttribute>() &&
-                    !(_serializerOptions.IgnoreReadOnlyProperties && !property.IsPubliclyWritable());
-            })
+                (property.IsPubliclyReadable() || property.IsPubliclyWritable()) &&
+                !(property.GetIndexParameters().Length > 0) &&
+                !IsIgnored(property) &&
+                !(_serializerOptions.IgnoreReadOnlyProperties && !property.IsPubliclyWritable()))
             .OrderBy(property => property.DeclaringType.GetInheritanceChain().Length);
+
+        // Fields are only serialized if enabled for all types, or for an individual field using [JsonInclude]
+        var applicableFields = objectType.GetFields(BindingFlags.Instance | BindingFlags.Public)
+            .Where(field =>
+                (_serializerOptions.IncludeFields || field.IsDefined(typeof(JsonIncludeAttribute))) &&
+                !IsIgnored(field) &&
+                !(_serializerOptions.IgnoreReadOnlyFields && field.IsInitOnly))
+            .OrderBy(field => field.DeclaringType.GetInheritanceChain().Length);
 
         var dataProperties = new List<DataProperty>();
 
-        foreach (var propertyInfo in applicableProperties)
+        foreach (var memberInfo in applicableProperties.Concat<MemberInfo>(applicableFields))
         {
-            if (propertyInfo.HasAttribute<JsonExtensionDataAttribute>()
-                && propertyInfo.PropertyType.IsConstructedFrom(typeof(IDictionary<,>), out Type constructedDictionary))
+            var (memberType, isReadable, isWritable) = memberInfo switch
+            {
+                PropertyInfo property => (property.PropertyType, property.IsPubliclyReadable(), property.IsPubliclyWritable()),
+                FieldInfo field => (field.FieldType, true, !field.IsInitOnly),
+                _ => throw new InvalidOperationException($"MemberInfo type {memberInfo.MemberType} is not supported."),
+            };
+
+            if (memberInfo.IsDefined(typeof(JsonExtensionDataAttribute))
+                && memberType.IsConstructedFrom(typeof(IDictionary<,>), out Type constructedDictionary))
             {
                 extensionDataType = constructedDictionary.GenericTypeArguments[1];
                 continue;
             }
 
-            var name = propertyInfo.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name
-                ?? _serializerOptions.PropertyNamingPolicy?.ConvertName(propertyInfo.Name) ?? propertyInfo.Name;
+            var name = memberInfo.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name
+                ?? _serializerOptions.PropertyNamingPolicy?.ConvertName(memberInfo.Name) ?? memberInfo.Name;
 
             // .NET 5 introduces support for serializing immutable types via parameterized constructors
             // See https://docs.microsoft.com/en-us/dotnet/standard/serialization/system-text-json-immutability?pivots=dotnet-6-0
@@ -294,7 +289,7 @@ public class JsonSerializerDataContractResolver : ISerializerDataContractResolve
 
             var isRequired = false;
 
-            var deserializationConstructor = propertyInfo.DeclaringType?.GetConstructors()
+            var deserializationConstructor = memberInfo.DeclaringType?.GetConstructors()
                 .OrderBy(c =>
                 {
                     if (c.GetCustomAttribute<JsonConstructorAttribute>() != null)
@@ -314,37 +309,53 @@ public class JsonSerializerDataContractResolver : ISerializerDataContractResolve
                 .Any(p =>
                 {
                     return
-                        string.Equals(p.Name, propertyInfo.Name, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(p.Name, memberInfo.Name, StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase);
                 });
 
-            isRequired = propertyInfo.GetCustomAttribute<JsonRequiredAttribute>() != null;
-
-            var propertyType = propertyInfo.PropertyType;
+            isRequired = memberInfo.GetCustomAttribute<JsonRequiredAttribute>() != null;
 
             dataProperties.Add(
                 new DataProperty(
                     name: name,
                     isRequired: isRequired,
-                    isNullable: IsNullable(propertyInfo, propertyType),
-                    isReadOnly: propertyInfo.IsPubliclyReadable() && !propertyInfo.IsPubliclyWritable() && !isDeserializedViaConstructor,
-                    isWriteOnly: propertyInfo.IsPubliclyWritable() && !propertyInfo.IsPubliclyReadable(),
-                    memberType: propertyType,
-                    memberInfo: propertyInfo));
+                    isNullable: IsNullable(memberInfo, memberType),
+                    isReadOnly: isReadable && !isWritable && !isDeserializedViaConstructor,
+                    isWriteOnly: isWritable && !isReadable,
+                    memberType: memberType,
+                    memberInfo: memberInfo));
         }
 
         return dataProperties;
     }
 
-    private bool IsNullable(PropertyInfo propertyInfo, Type propertyType)
+    private static bool IsIgnored(MemberInfo memberInfo)
     {
-        var nullable = propertyType.IsReferenceOrNullableType();
+        if (memberInfo.IsDefined(typeof(SwaggerIgnoreAttribute)))
+        {
+            return true;
+        }
+
+        // .NET 5 introduces JsonIgnoreAttribute.Condition which should be honored
+        return memberInfo.GetCustomAttribute<JsonIgnoreAttribute>()?.Condition switch
+        {
+            null => false,
+            JsonIgnoreCondition.Never => false,
+            JsonIgnoreCondition.WhenWritingDefault => false,
+            JsonIgnoreCondition.WhenWritingNull => false,
+            _ => true
+        };
+    }
+
+    private bool IsNullable(MemberInfo memberInfo, Type memberType)
+    {
+        var nullable = memberType.IsReferenceOrNullableType();
         var generatorOptions = _generatorOptions.Value;
 
         if (generatorOptions.SupportNonNullableReferenceTypes ||
             generatorOptions.NonNullableReferenceTypesAsRequired)
         {
-            nullable &= !propertyInfo.IsNonNullableReferenceType();
+            nullable &= !memberInfo.IsNonNullableReferenceType();
         }
 
         return nullable;
