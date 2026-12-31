@@ -113,13 +113,12 @@ public class AnnotationsSchemaFilter(IServiceProvider serviceProvider) : ISchema
             {
                 if (concrete.AllOf is { Count: > 0 })
                 {
-                    // Do not restructure the composition here: wrapping the allOf in an anyOf
-                    // prevents client generators from resolving the referenced schema when the
-                    // document is serialized as OpenAPI 3.0, where the null member is dropped.
-                    // This makes the OpenAPI 3.1 schema contradictory (the value must be null
-                    // and satisfy the allOf), which is accepted so that the 3.0 output stays
-                    // idiomatic and usable by client generators.
-                    concrete.Type ??= JsonSchemaType.Null;
+                    // Keep allOf intact for OpenAPI 3.0 client generators. For inheritance
+                    // the object type is on the inline member. Setting only "null" on the
+                    // outer schema would reject every instance of the derived type in 3.1.
+                    concrete.Type ??= concrete.AllOf is [OpenApiSchemaReference, OpenApiSchema { Type: JsonSchemaType.Object }]
+                        ? JsonSchemaType.Object
+                        : JsonSchemaType.Null;
                     concrete.Type |= JsonSchemaType.Null;
                 }
                 else if (concrete.AnyOf is { Count: > 0 } anyOf)

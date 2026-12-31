@@ -301,6 +301,15 @@ public static class SwaggerGenOptionsExtensions
     }
 
     /// <summary>
+    /// Use <c>oneOf</c> to allow either a referenced object or <see langword="null"/> for nullable properties.
+    /// Takes precedence over <see cref="UseAllOfToExtendReferenceSchemas"/> for these properties.
+    /// </summary>
+    public static void UseOneOfForNullableObjectReferences(this SwaggerGenOptions swaggerGenOptions)
+    {
+        swaggerGenOptions.SchemaGeneratorOptions.UseOneOfForNullableObjectReferences = true;
+    }
+
+    /// <summary>
     /// Enable detection of non nullable reference types to set Nullable flag accordingly on schema properties
     /// </summary>
     /// <param name="swaggerGenOptions"></param>

@@ -1449,6 +1449,149 @@ public class JsonSerializerSchemaGeneratorTests
         Assert.Single(schema.AllOf);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GenerateSchema_UsesOneOfOnlyForNullableObjectReferences(bool extendReferences)
+    {
+        var subject = Subject(c =>
+        {
+            c.SupportNonNullableReferenceTypes = true;
+            c.UseAllOfToExtendReferenceSchemas = extendReferences;
+            c.UseOneOfForNullableObjectReferences = true;
+        });
+        var repository = new SchemaRepository();
+
+        subject.GenerateSchema(typeof(TypeWithObjectReferences), repository);
+
+        var schema = repository.Schemas[nameof(TypeWithObjectReferences)];
+        Assert.Contains(nameof(TypeWithObjectReferences.Secondary), schema.Required);
+        Assert.Equal(JsonSchemaTypes.Object, repository.Schemas[nameof(ComplexType)].Type);
+        Assert.Null(schema.Properties[nameof(TypeWithObjectReferences.Status)].OneOf);
+
+        var secondary = schema.Properties[nameof(TypeWithObjectReferences.Secondary)];
+        Assert.Null(secondary.AllOf);
+        Assert.Collection(secondary.OneOf,
+            item => Assert.Equal(nameof(ComplexType), Assert.IsType<OpenApiSchemaReference>(item).Reference.Id),
+            item =>
+            {
+                Assert.Equal(JsonSchemaType.Object | JsonSchemaType.Null, item.Type);
+                Assert.Null(Assert.Single(item.Enum));
+            });
+
+        foreach (var name in new[] { nameof(TypeWithObjectReferences.Primary), nameof(TypeWithObjectReferences.Validated) })
+        {
+            var property = schema.Properties[name];
+            var reference = extendReferences ? Assert.Single(property.AllOf) : property;
+            Assert.Equal(nameof(ComplexType), Assert.IsType<OpenApiSchemaReference>(reference).Reference.Id);
+        }
+    }
+
+    [Fact]
+    public void GenerateSchema_UsesOneOfForBothObjectReferences_WhenNullableAnnotationsAreIgnored()
+    {
+        var subject = Subject(c => c.UseOneOfForNullableObjectReferences = true);
+        var repository = new SchemaRepository();
+
+        subject.GenerateSchema(typeof(TypeWithObjectReferences), repository);
+
+        var properties = repository.Schemas[nameof(TypeWithObjectReferences)].Properties;
+        Assert.NotNull(properties[nameof(TypeWithObjectReferences.Primary)].OneOf);
+        Assert.NotNull(properties[nameof(TypeWithObjectReferences.Secondary)].OneOf);
+        Assert.IsType<OpenApiSchemaReference>(properties[nameof(TypeWithObjectReferences.Validated)]);
+    }
+
+    [Fact]
+    public void GenerateSchema_ExcludesReferenceFromNullAlternative_WhenFilterAllowsNullThroughAnyOf()
+    {
+        var subject = Subject(c =>
+        {
+            c.SupportNonNullableReferenceTypes = true;
+            c.UseOneOfForNullableObjectReferences = true;
+            c.SchemaFilters.Add(new NullableComponentFilter());
+        });
+        var repository = new SchemaRepository();
+
+        subject.GenerateSchema(typeof(TypeWithObjectReferences), repository);
+
+        var component = repository.Schemas[nameof(ComplexType)];
+        Assert.Null(component.Type);
+        Assert.Contains(component.AnyOf, item => item.Type == JsonSchemaType.Null);
+        var property = repository.Schemas[nameof(TypeWithObjectReferences)].Properties[nameof(TypeWithObjectReferences.Secondary)];
+        Assert.Collection(property.OneOf,
+            item => Assert.Equal(nameof(ComplexType), Assert.IsType<OpenApiSchemaReference>(item).Reference.Id),
+            item =>
+            {
+                Assert.Null(Assert.Single(item.Enum));
+                Assert.Equal(nameof(ComplexType), Assert.IsType<OpenApiSchemaReference>(item.Not).Reference.Id);
+            });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GenerateSchema_PreservesNullableObjectReference_ForSwagger2_0(bool extendReferences)
+    {
+        var subject = Subject(c =>
+        {
+            c.UseOneOfForNullableObjectReferences = true;
+            c.UseAllOfToExtendReferenceSchemas = extendReferences;
+        });
+        var repository = new SchemaRepository();
+        subject.GenerateSchema(typeof(SelfReferencingType), repository);
+        var model = Assert.IsAssignableFrom<OpenApiSchema>(repository.Schemas[nameof(SelfReferencingType)]);
+
+        var original = SerializeSchemaInDocument(model, OpenApiSpecVersion.OpenApi3_1, nameof(SelfReferencingType));
+        var serialized = SerializeSchemaInDocument(model, OpenApiSpecVersion.OpenApi2_0, nameof(SelfReferencingType));
+
+        using var json = JsonDocument.Parse(serialized);
+        var definition = json.RootElement.GetProperty("definitions").GetProperty(nameof(SelfReferencingType));
+        var property = definition.GetProperty("properties").GetProperty(nameof(SelfReferencingType.Another));
+        var reference = Assert.Single(property.GetProperty("allOf").EnumerateArray());
+        Assert.Equal("#/definitions/SelfReferencingType", reference.GetProperty("$ref").GetString());
+        Assert.True(property.GetProperty("x-nullable").GetBoolean());
+        Assert.False(property.TryGetProperty("type", out _));
+        Assert.False(property.TryGetProperty("oneOf", out _));
+        Assert.False(property.TryGetProperty("not", out _));
+        Assert.False(definition.TryGetProperty("x-nullable", out _));
+        Assert.Equal(original, SerializeSchemaInDocument(model, OpenApiSpecVersion.OpenApi3_1, nameof(SelfReferencingType)));
+    }
+
+    [Theory]
+    [InlineData(OpenApiSpecVersion.OpenApi3_0)]
+    [InlineData(OpenApiSpecVersion.OpenApi3_1)]
+    [InlineData(OpenApiSpecVersion.OpenApi3_2)]
+    public void GenerateSchema_SerializesNullableObjectReferenceAsOneOf(OpenApiSpecVersion version)
+    {
+        var subject = Subject(c => c.UseOneOfForNullableObjectReferences = true);
+        var repository = new SchemaRepository();
+        subject.GenerateSchema(typeof(SelfReferencingType), repository);
+        var model = Assert.IsAssignableFrom<OpenApiSchema>(repository.Schemas[nameof(SelfReferencingType)]);
+
+        var serialized = SerializeSchemaInDocument(model, version, nameof(SelfReferencingType));
+
+        using var json = JsonDocument.Parse(serialized);
+        var property = json.RootElement.GetProperty("components").GetProperty("schemas")
+            .GetProperty(nameof(SelfReferencingType)).GetProperty("properties").GetProperty(nameof(SelfReferencingType.Another));
+        Assert.False(property.TryGetProperty("x-nullable", out _));
+        Assert.False(property.TryGetProperty("type", out _));
+        var oneOf = property.GetProperty("oneOf");
+        Assert.Equal(2, oneOf.GetArrayLength());
+        Assert.Equal("#/components/schemas/SelfReferencingType", oneOf[0].GetProperty("$ref").GetString());
+        var nullSchema = oneOf[1];
+        Assert.Equal("#/components/schemas/SelfReferencingType", nullSchema.GetProperty("not").GetProperty("$ref").GetString());
+        Assert.Equal(JsonValueKind.Null, Assert.Single(nullSchema.GetProperty("enum").EnumerateArray()).ValueKind);
+        if (version == OpenApiSpecVersion.OpenApi3_0)
+        {
+            Assert.Equal("object", nullSchema.GetProperty("type").GetString());
+            Assert.True(nullSchema.GetProperty("nullable").GetBoolean());
+        }
+        else
+        {
+            Assert.Contains(nullSchema.GetProperty("type").EnumerateArray(), type => type.GetString() == "null");
+        }
+    }
+
     [Fact]
     public void GenerateSchema_SupportsOption_UseInlineDefinitionsForEnums()
     {
@@ -2251,7 +2394,7 @@ public class JsonSerializerSchemaGeneratorTests
         return Assert.IsType<OpenApiSchema>(propertySchema.AdditionalProperties);
     }
 
-    private static string SerializeSchemaInDocument(OpenApiSchema schema, OpenApiSpecVersion version)
+    private static string SerializeSchemaInDocument(OpenApiSchema schema, OpenApiSpecVersion version, string schemaId = "Test")
     {
         using var stringWriter = new StringWriter();
         var jsonWriter = new OpenApiJsonWriter(stringWriter);
@@ -2263,7 +2406,7 @@ public class JsonSerializerSchemaGeneratorTests
             {
                 Schemas = new Dictionary<string, IOpenApiSchema>
                 {
-                    ["Test"] = schema
+                    [schemaId] = schema
                 }
             }
         };
@@ -2271,5 +2414,21 @@ public class JsonSerializerSchemaGeneratorTests
         document.SerializeAs(version, jsonWriter);
 
         return stringWriter.ToString();
+    }
+
+    private sealed class NullableComponentFilter : ISchemaFilter
+    {
+        public void Apply(IOpenApiSchema schema, SchemaFilterContext context)
+        {
+            if (context.Type == typeof(ComplexType) && context.MemberInfo == null && schema is OpenApiSchema component)
+            {
+                component.Type = null;
+                component.AnyOf =
+                [
+                    new OpenApiSchema { Type = JsonSchemaType.Object },
+                    new OpenApiSchema { Type = JsonSchemaType.Null },
+                ];
+            }
+        }
     }
 }

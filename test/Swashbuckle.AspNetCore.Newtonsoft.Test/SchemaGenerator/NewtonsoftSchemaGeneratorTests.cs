@@ -679,6 +679,27 @@ public class NewtonsoftSchemaGeneratorTests
     }
 
     [Fact]
+    public void GenerateSchema_UsesOneOfOnlyForNullableObjectReferences()
+    {
+        var subject = Subject(c =>
+        {
+            c.SupportNonNullableReferenceTypes = true;
+            c.UseOneOfForNullableObjectReferences = true;
+        });
+        var repository = new SchemaRepository();
+
+        subject.GenerateSchema(typeof(TypeWithObjectReferences), repository);
+
+        var properties = repository.Schemas[nameof(TypeWithObjectReferences)].Properties;
+        Assert.IsType<OpenApiSchemaReference>(properties[nameof(TypeWithObjectReferences.Primary)]);
+        Assert.IsType<OpenApiSchemaReference>(properties[nameof(TypeWithObjectReferences.Validated)]);
+        Assert.IsType<OpenApiSchemaReference>(properties[nameof(TypeWithObjectReferences.Status)]);
+        Assert.Collection(properties[nameof(TypeWithObjectReferences.Secondary)].OneOf,
+            item => Assert.Equal(nameof(ComplexType), Assert.IsType<OpenApiSchemaReference>(item).Reference.Id),
+            item => Assert.Null(Assert.Single(item.Enum)));
+    }
+
+    [Fact]
     public void GenerateSchema_SupportsOption_UseAllOfToExtendReferenceSchemas()
     {
         var subject = Subject(
