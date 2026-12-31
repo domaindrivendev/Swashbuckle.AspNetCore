@@ -3,7 +3,7 @@
   "isRoot": true,
   "tools": {
     "dotnet-reportgenerator-globaltool": {
-      "version": "5.6.4",
+      "version": "5.6.5",
       "commands": [
         "reportgenerator"
       ],
@@ -31,14 +31,14 @@
       "rollForward": false
     },
     "meziantou.framework.nugetpackagevalidation.tool": {
-      "version": "2.0.27",
+      "version": "2.0.31",
       "commands": [
         "meziantou.validate-nuget-package"
       ],
       "rollForward": false
     },
     "microsoft.openapi.kiota": {
-      "version": "1.39.0",
+      "version": "1.40.0",
       "commands": [
         "kiota"
       ],
