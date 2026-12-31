@@ -2,6 +2,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Constraints;
 using Microsoft.OpenApi;
 using AnnotationsDataType = System.ComponentModel.DataAnnotations.DataType;
@@ -143,6 +144,32 @@ public static class OpenApiSchemaExtensions
             }
         }
     }
+
+    // NOTE: Keep the types in sync with those set by ApplyRouteConstraints
+    internal static Type InferType(this IReadOnlyCollection<IRouteConstraint> constraints)
+    {
+        var type = constraints
+            .Select(GetRouteConstraintType)
+            .FirstOrDefault((type) => type is not null);
+
+        // The min, max and range constraints only match integers, but don't specify which type of integer
+        return type ?? (constraints.Any((constraint) => constraint is MinRouteConstraint or MaxRouteConstraint or RangeRouteConstraint)
+            ? typeof(long)
+            : typeof(string));
+    }
+
+    private static Type GetRouteConstraintType(IRouteConstraint constraint) => constraint switch
+    {
+        BoolRouteConstraint => typeof(bool),
+        DateTimeRouteConstraint => typeof(DateTime),
+        DecimalRouteConstraint => typeof(decimal),
+        DoubleRouteConstraint => typeof(double),
+        FloatRouteConstraint => typeof(float),
+        GuidRouteConstraint => typeof(Guid),
+        IntRouteConstraint => typeof(int),
+        LongRouteConstraint => typeof(long),
+        _ => null,
+    };
 
     internal static JsonSchemaType? ResolveType(this IOpenApiSchema schema, SchemaRepository schemaRepository)
     {

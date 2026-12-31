@@ -1174,6 +1174,28 @@ public class SwaggerGeneratorTests
         Assert.Equal("5", schema.Minimum);
     }
 
+    [Fact]
+    public void GetSwagger_SetsParameterTypeToString_IfApiParameterHasNoCorrespondingActionParameterAndCustomRouteConstraint()
+    {
+        var schema = GetSchemaForPathParameterWithNoActionParameter(new CustomRouteConstraint());
+
+        Assert.Equal(JsonSchemaTypes.String, schema.Type);
+        Assert.Null(schema.Format);
+    }
+
+    [Fact]
+    public void GetSwagger_IgnoresCustomRouteConstraint_IfApiParameterHasNoCorrespondingActionParameterAndOtherRouteConstraints()
+    {
+        var schema = GetSchemaForPathParameterWithNoActionParameter(
+            new CustomRouteConstraint(),
+            new IntRouteConstraint(),
+            new MinRouteConstraint(1));
+
+        Assert.Equal(JsonSchemaTypes.Integer, schema.Type);
+        Assert.Equal("int32", schema.Format);
+        Assert.Equal("1", schema.Minimum);
+    }
+
     private sealed class MinimumSchemaFilter(string minimum) : ISchemaFilter
     {
         public string OriginalMinimum { get; private set; }

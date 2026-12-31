@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Constraints;
 using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.SwaggerGen.Test.Fixtures;
 using Swashbuckle.AspNetCore.TestSupport;
@@ -939,6 +940,47 @@ public partial class VerifyTests
         var document = subject.GetSwagger("v1");
 
         await Verify(document);
+    }
+
+    [Fact]
+    public async Task ApiParametersWithRouteConstraintsHaveNoCorrespondingActionParameters()
+    {
+        var subject = Subject(
+            apiDescriptions:
+            [
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionWithNoParameters),
+                    groupName: "v1",
+                    httpMethod: "GET",
+                    relativePath: "resource/{bool}/{custom}/{datetime}/{decimal}/{double}/{float}/{guid}/{int}/{long}/{maxLength}/{min}/{none}",
+                    parameterDescriptions:
+                    [
+                        CreatePathParameter("bool", new BoolRouteConstraint()),
+                        CreatePathParameter("custom", new CustomRouteConstraint()),
+                        CreatePathParameter("datetime", new DateTimeRouteConstraint()),
+                        CreatePathParameter("decimal", new DecimalRouteConstraint()),
+                        CreatePathParameter("double", new DoubleRouteConstraint()),
+                        CreatePathParameter("float", new FloatRouteConstraint()),
+                        CreatePathParameter("guid", new GuidRouteConstraint()),
+                        CreatePathParameter("int", new IntRouteConstraint(), new RangeRouteConstraint(1, 10)),
+                        CreatePathParameter("long", new LongRouteConstraint()),
+                        CreatePathParameter("maxLength", new MaxLengthRouteConstraint(3)),
+                        CreatePathParameter("min", new MinRouteConstraint(1)),
+                        CreatePathParameter("none"),
+                    ])
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        await Verify(document);
+
+        static ApiParameterDescription CreatePathParameter(string name, params IRouteConstraint[] constraints) => new()
+        {
+            Name = name,
+            Source = BindingSource.Path,
+            RouteInfo = new ApiParameterRouteInfo { Constraints = constraints }
+        };
     }
 
     [Fact]
