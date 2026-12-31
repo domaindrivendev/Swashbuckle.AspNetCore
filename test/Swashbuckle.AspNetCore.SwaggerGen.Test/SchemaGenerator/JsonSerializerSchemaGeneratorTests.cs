@@ -1905,6 +1905,93 @@ public class JsonSerializerSchemaGeneratorTests
         var schema = schemaRepository.Schemas[reference.Reference.Id];
     }
 
+    [Theory]
+    [InlineData(false, false, new[] { "Property", "FieldWithJsonInclude", "ReadOnlyFieldWithJsonInclude" })]
+    [InlineData(false, true, new[] { "Property", "FieldWithJsonInclude" })]
+    [InlineData(true, false, new[]
+    {
+        "Property",
+        "BaseField",
+        "Field",
+        "FieldWithJsonInclude",
+        "FieldWithJsonIgnoreConditionWhenWritingNull",
+        "renamed-field",
+        "FieldWithJsonRequired",
+        "ReadOnlyField",
+        "ReadOnlyFieldWithJsonInclude",
+    })]
+    [InlineData(true, true, new[]
+    {
+        "Property",
+        "BaseField",
+        "Field",
+        "FieldWithJsonInclude",
+        "FieldWithJsonIgnoreConditionWhenWritingNull",
+        "renamed-field",
+        "FieldWithJsonRequired",
+    })]
+    public void GenerateSchema_HonorsSerializerOptions_IncludeFieldsAndIgnoreReadOnlyFields(
+        bool includeFields,
+        bool ignoreReadOnlyFields,
+        string[] expectedProperties)
+    {
+        var schema = GenerateSchemaWithFields(typeof(TypeWithFields), c =>
+        {
+            c.IncludeFields = includeFields;
+            c.IgnoreReadOnlyFields = ignoreReadOnlyFields;
+        });
+
+        Assert.Equal(expectedProperties, schema.Properties.Keys);
+    }
+
+    [Fact]
+    public void GenerateSchema_DescribesFieldsTheSameAsProperties_IfIncludeFieldsIsEnabled()
+    {
+        var schema = GenerateSchemaWithFields(typeof(TypeWithFields), c =>
+        {
+            c.IncludeFields = true;
+            c.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+        });
+
+        Assert.Equal(["fieldWithJsonRequired"], schema.Required);
+
+        var field = schema.Properties["field"];
+        Assert.Equal(JsonSchemaTypes.Integer, field.Type);
+        Assert.Equal("int32", field.Format);
+        Assert.Equal("1", field.Minimum);
+        Assert.Equal("5", field.Maximum);
+        Assert.False(field.ReadOnly);
+
+        AssertIsNullable(schema.Properties["renamed-field"]);
+        Assert.True(schema.Properties["readOnlyField"].ReadOnly);
+    }
+
+    [Fact]
+    public void GenerateSchema_DoesNotSetReadOnly_IfReadOnlyFieldIsSetViaConstructor()
+    {
+        var schema = GenerateSchemaWithFields(typeof(TypeWithFieldSetViaConstructor), c => c.IncludeFields = true);
+
+        Assert.False(schema.Properties["Field"].ReadOnly);
+    }
+
+    [Fact]
+    public void GenerateSchema_HonorsSerializerAttribute_JsonExtensionData_OnField()
+    {
+        var schema = GenerateSchemaWithFields(typeof(TypeWithExtensionDataField), c => c.IncludeFields = true);
+
+        Assert.Equal(["Field"], schema.Properties.Keys);
+        Assert.True(schema.AdditionalPropertiesAllowed);
+        Assert.NotNull(schema.AdditionalProperties);
+    }
+
+    [Fact]
+    public void GenerateSchema_IncludesFieldsOfValueTuple_IfIncludeFieldsIsEnabled()
+    {
+        var schema = GenerateSchemaWithFields(typeof((int, string)), c => c.IncludeFields = true);
+
+        Assert.Equal(["Item1", "Item2"], schema.Properties.Keys);
+    }
+
     [Fact]
     public void GenerateSchema_HonorsSerializerOption_PropertyNamingPolicy()
     {
@@ -2210,6 +2297,16 @@ public class JsonSerializerSchemaGeneratorTests
         configureSerializer?.Invoke(serializerOptions);
 
         return new SchemaGenerator(generatorOptions, new JsonSerializerDataContractResolver(serializerOptions, generatorOptions));
+    }
+
+    private static OpenApiSchema GenerateSchemaWithFields(Type type, Action<JsonSerializerOptions> configureSerializer)
+    {
+        var schemaRepository = new SchemaRepository();
+
+        var referenceSchema = Subject(configureSerializer: configureSerializer).GenerateSchema(type, schemaRepository);
+
+        var reference = Assert.IsType<OpenApiSchemaReference>(referenceSchema);
+        return Assert.IsType<OpenApiSchema>(schemaRepository.Schemas[reference.Reference.Id]);
     }
 
     private static void AssertIsNullable(IOpenApiSchema schema, bool expected = true)
