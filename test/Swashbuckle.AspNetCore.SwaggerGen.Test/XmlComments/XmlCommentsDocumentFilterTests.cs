@@ -75,6 +75,74 @@ public class XmlCommentsDocumentFilterTests
         Assert.Equal("Summary for FakeControllerWithXmlComments", tag.Description);
     }
 
+    [Fact]
+    public void Apply_SetsTagDescription_WhenFirstControllerSharingTagHasNoSummary()
+    {
+        var options = new SwaggerGeneratorOptions { TagsSelector = apiDesc => ["SharedTag"] };
+        var document = new OpenApiDocument();
+        var filterContext = new DocumentFilterContext(
+            [
+                new ApiDescription
+                {
+                    ActionDescriptor = new ControllerActionDescriptor
+                    {
+                        ControllerTypeInfo = typeof(FakeController).GetTypeInfo(),
+                        ControllerName = nameof(FakeController)
+                    }
+                },
+                new ApiDescription
+                {
+                    ActionDescriptor = new ControllerActionDescriptor
+                    {
+                        ControllerTypeInfo = typeof(FakeControllerWithXmlComments).GetTypeInfo(),
+                        ControllerName = nameof(FakeControllerWithXmlComments)
+                    }
+                }
+            ],
+            null,
+            null);
+
+        Subject(options).Apply(document, filterContext);
+
+        var tag = Assert.Single(document.Tags);
+        Assert.Equal("SharedTag", tag.Name);
+        Assert.Equal("Summary for FakeControllerWithXmlComments", tag.Description);
+    }
+
+    [Fact]
+    public void Apply_UsesFirstSummary_WhenMultipleControllersSharingTagHaveSummaries()
+    {
+        var options = new SwaggerGeneratorOptions { TagsSelector = apiDesc => ["SharedTag"] };
+        var document = new OpenApiDocument();
+        var filterContext = new DocumentFilterContext(
+            [
+                new ApiDescription
+                {
+                    ActionDescriptor = new ControllerActionDescriptor
+                    {
+                        ControllerTypeInfo = typeof(FakeControllerWithXmlComments).GetTypeInfo(),
+                        ControllerName = nameof(FakeControllerWithXmlComments)
+                    }
+                },
+                new ApiDescription
+                {
+                    ActionDescriptor = new ControllerActionDescriptor
+                    {
+                        ControllerTypeInfo = typeof(GenericControllerWithXmlComments<string>).GetTypeInfo(),
+                        ControllerName = nameof(GenericControllerWithXmlComments<string>)
+                    }
+                }
+            ],
+            null,
+            null);
+
+        Subject(options).Apply(document, filterContext);
+
+        var tag = Assert.Single(document.Tags);
+        Assert.Equal("SharedTag", tag.Name);
+        Assert.Equal("Summary for FakeControllerWithXmlComments", tag.Description);
+    }
+
     private static XmlCommentsDocumentFilter Subject()
     {
         using var xml = File.OpenText($"{typeof(FakeControllerWithXmlComments).Assembly.GetName().Name}.xml");
