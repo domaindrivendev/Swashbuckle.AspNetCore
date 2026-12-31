@@ -219,9 +219,13 @@ public class AnnotationsSchemaFilter(IServiceProvider serviceProvider) : ISchema
     {
         // Also recognise a converter-produced null enum branch (enum: [null],
         // no type): a second null branch would make oneOf reject null.
+        // A branch only admits null when both its type (if any) and its enum
+        // (if any) allow it: {"type":"integer","enum":[1,null]} rejects null.
         if (!schemas.Any(static s =>
-                (s.Type is { } type && type.HasFlag(JsonSchemaType.Null)) ||
-                (s.Enum is { Count: > 0 } values && values.Contains(null))))
+                (s.Type is not { } type || type.HasFlag(JsonSchemaType.Null)) &&
+                (s.Enum is { Count: > 0 } values
+                    ? values.Contains(null)
+                    : s.Type is { } branchType && branchType.HasFlag(JsonSchemaType.Null))))
         {
             schemas.Add(new OpenApiSchema { Type = JsonSchemaType.Null });
         }

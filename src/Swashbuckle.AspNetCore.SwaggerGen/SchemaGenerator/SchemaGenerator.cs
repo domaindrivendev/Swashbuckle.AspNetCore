@@ -938,9 +938,13 @@ public class SchemaGenerator(
         // A converter can serialize an enum member as null, giving a branch whose
         // enum is [null] with no type. Adding a second null branch would make
         // oneOf reject null (it would match both), so treat that as present.
+        // A branch only admits null when both its type (if any) and its enum
+        // (if any) allow it: {"type":"integer","enum":[1,null]} rejects null.
         if (!schemas.Any(static s =>
-                (s.Type is { } type && type.HasFlag(JsonSchemaType.Null)) ||
-                (s.Enum is { Count: > 0 } values && values.Contains(null))))
+                (s.Type is not { } type || type.HasFlag(JsonSchemaType.Null)) &&
+                (s.Enum is { Count: > 0 } values
+                    ? values.Contains(null)
+                    : s.Type is { } branchType && branchType.HasFlag(JsonSchemaType.Null))))
         {
             schemas.Add(new OpenApiSchema { Type = JsonSchemaType.Null });
         }

@@ -31,6 +31,37 @@ public class AnnotationsSchemaFilterTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Apply_AddsNullSchema_IfNullableSchemaTypedBranchEnumContainsNull(bool useOneOf)
+    {
+        // A typed branch such as {"type":"integer","enum":[1,null]} still rejects
+        // null, so [SwaggerSchema(Nullable = true)] must still add a null branch
+        // and widen the outer type.
+        var schema = new OpenApiSchema
+        {
+            Type = JsonSchemaTypes.Integer,
+            Enum = [JsonValue.Create(1)],
+        };
+        if (useOneOf)
+        {
+            schema.OneOf = [new OpenApiSchema { Type = JsonSchemaTypes.Integer, Enum = [JsonValue.Create(1), null] }];
+        }
+        else
+        {
+            schema.AnyOf = [new OpenApiSchema { Type = JsonSchemaTypes.Integer, Enum = [JsonValue.Create(1), null] }];
+        }
+
+        Subject().Apply(schema, ContextForProperty(nameof(TypeWithNullableComposedSchemas.OneOfProperty)));
+
+        Assert.Equal(JsonSchemaTypes.Integer | JsonSchemaType.Null, schema.Type);
+        Assert.Contains(null, schema.Enum);
+        var composition = useOneOf ? schema.OneOf : schema.AnyOf;
+        Assert.Equal(2, composition.Count);
+        Assert.Single(composition, member => member.Type == JsonSchemaType.Null);
+    }
+
+    [Theory]
     [InlineData(typeof(SwaggerAnnotatedType))]
     [InlineData(typeof(SwaggerAnnotatedStruct))]
     public void Apply_EnrichesSchemaMetadata_IfTypeDecoratedWithSwaggerSchemaAttribute(Type type)
