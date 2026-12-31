@@ -1,6 +1,7 @@
 name: 🐛 Bug report
 description: Something not behaving as expected?
 title: '[Bug]: '
+type: bug
 labels: ['bug']
 body:
 - type: markdown

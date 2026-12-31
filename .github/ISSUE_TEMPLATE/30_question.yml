@@ -1,6 +1,7 @@
 name: 🤔 Question?
 description: You have something specific to achieve and the existing documentation hasn't covered how.
 title: '[Question]: '
+type: task
 labels: ['question']
 body:
 - type: markdown
