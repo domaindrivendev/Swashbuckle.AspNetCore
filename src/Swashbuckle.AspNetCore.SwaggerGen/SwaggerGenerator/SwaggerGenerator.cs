@@ -652,7 +652,7 @@ public class SwaggerGenerator(
                 apiParameter.PropertyInfo(),
                 apiParameter.ParameterInfo(),
                 apiParameter.RouteInfo)
-            : new OpenApiSchema { Type = JsonSchemaTypes.String };
+            : GenerateSchemaFromRouteConstraints(apiParameter.RouteInfo, schemaRepository);
 
         var description = schema.Description;
         if (string.IsNullOrEmpty(description) &&
@@ -672,6 +672,19 @@ public class SwaggerGenerator(
             Description = description,
             Style = GetParameterStyle(type, apiParameter.Source)
         };
+    }
+
+    // A route parameter that isn't declared by the action has no model type, so its route constraints are the only source of type information
+    private IOpenApiSchema GenerateSchemaFromRouteConstraints(ApiParameterRouteInfo routeInfo, SchemaRepository schemaRepository)
+    {
+        var constraints = routeInfo?.Constraints?.ToList();
+
+        if (constraints is not { Count: > 0 })
+        {
+            return new OpenApiSchema { Type = JsonSchemaTypes.String };
+        }
+
+        return GenerateSchema(constraints.InferType(), schemaRepository, routeInfo: routeInfo);
     }
 
     private static ParameterStyle? GetParameterStyle(Type type, BindingSource source)
