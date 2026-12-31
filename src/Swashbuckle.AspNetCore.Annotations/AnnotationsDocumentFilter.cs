@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.ApiExplorer;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.SwaggerGen;
 
@@ -6,42 +7,70 @@ namespace Swashbuckle.AspNetCore.Annotations;
 
 public class AnnotationsDocumentFilter : IDocumentFilter
 {
+    private readonly SwaggerGeneratorOptions _swaggerGeneratorOptions;
+
+    public AnnotationsDocumentFilter()
+    {
+    }
+
+    internal AnnotationsDocumentFilter(SwaggerGeneratorOptions swaggerGeneratorOptions)
+    {
+        _swaggerGeneratorOptions = swaggerGeneratorOptions;
+    }
+
     public void Apply(OpenApiDocument swaggerDoc, DocumentFilterContext context)
     {
         swaggerDoc.Tags ??= new SortedSet<OpenApiTag>(OpenApiTagComparer.Instance);
 
-        // Collect (unique) controller names and custom attributes in a dictionary
-        var controllerNamesAndAttributes = context.ApiDescriptions
-            .Select(apiDesc => apiDesc.ActionDescriptor as ControllerActionDescriptor)
-            .Where(actionDesc => actionDesc != null)
-            .GroupBy(actionDesc => actionDesc.ControllerName)
-            .Select(group => new KeyValuePair<string, IEnumerable<object>>(group.Key, group.First().ControllerTypeInfo.GetCustomAttributes(true)));
+        var controllers = context.ApiDescriptions
+            .Where(apiDesc => apiDesc.ActionDescriptor is ControllerActionDescriptor)
+            .GroupBy(apiDesc => ((ControllerActionDescriptor)apiDesc.ActionDescriptor).ControllerTypeInfo);
 
-        foreach (var entry in controllerNamesAndAttributes)
+        foreach (var controllerGroup in controllers)
         {
-            ApplySwaggerTagAttribute(swaggerDoc, entry.Key, entry.Value);
+            var swaggerTagAttribute = controllerGroup.Key
+                .GetCustomAttributes(true)
+                .OfType<SwaggerTagAttribute>()
+                .FirstOrDefault();
+
+            if (swaggerTagAttribute is null)
+            {
+                continue;
+            }
+
+            var tagNames = controllerGroup
+                .SelectMany(GetTagNames)
+                .Where(tagName => !string.IsNullOrEmpty(tagName))
+                .Distinct(StringComparer.Ordinal);
+
+            foreach (var tagName in tagNames)
+            {
+                ApplySwaggerTagAttribute(swaggerDoc, tagName, swaggerTagAttribute);
+            }
         }
+    }
+
+    private IList<string> GetTagNames(ApiDescription apiDescription)
+    {
+        if (_swaggerGeneratorOptions?.TagsSelector is { } tagsSelector)
+        {
+            return tagsSelector(apiDescription);
+        }
+
+        var actionDescriptor = (ControllerActionDescriptor)apiDescription.ActionDescriptor;
+        return [actionDescriptor.ControllerName];
     }
 
     private static void ApplySwaggerTagAttribute(
         OpenApiDocument document,
-        string controllerName,
-        IEnumerable<object> customAttributes)
+        string tagName,
+        SwaggerTagAttribute swaggerTagAttribute)
     {
-        var swaggerTagAttribute = customAttributes
-            .OfType<SwaggerTagAttribute>()
-            .FirstOrDefault();
-
-        if (swaggerTagAttribute is null)
-        {
-            return;
-        }
-
-        var tag = document.Tags.FirstOrDefault((p) => p?.Name == controllerName);
+        var tag = document.Tags.FirstOrDefault((p) => p?.Name == tagName);
 
         if (tag is null)
         {
-            tag = new() { Name = controllerName };
+            tag = new() { Name = tagName };
             document.Tags.Add(tag);
         }
 
