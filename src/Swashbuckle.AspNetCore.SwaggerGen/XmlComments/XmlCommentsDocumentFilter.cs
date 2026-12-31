@@ -17,14 +17,14 @@ public class XmlCommentsDocumentFilter(IReadOnlyDictionary<string, XPathNavigato
         var controllerNamesAndTypes = context.ApiDescriptions
             .Select(apiDesc => new { ApiDesc = apiDesc, ActionDesc = apiDesc.ActionDescriptor as ControllerActionDescriptor })
             .Where(x => x.ActionDesc != null)
-            .Select(x => new KeyValuePair<string, Type>(
-                _options?.TagsSelector(x.ApiDesc).FirstOrDefault() ?? x.ActionDesc.ControllerName,
-                x.ActionDesc.ControllerTypeInfo.AsType()))
+            .Select(x => (
+                Name: _options?.TagsSelector(x.ApiDesc).FirstOrDefault() ?? x.ActionDesc.ControllerName,
+                Type: x.ActionDesc.ControllerTypeInfo.AsType()))
             .Distinct();
 
         foreach (var nameAndType in controllerNamesAndTypes)
         {
-            var memberName = XmlCommentsNodeNameHelper.GetMemberNameForType(nameAndType.Value);
+            var memberName = XmlCommentsNodeNameHelper.GetMemberNameForType(nameAndType.Type);
 
             if (!_xmlDocMembers.TryGetValue(memberName, out var typeNode))
             {
@@ -36,7 +36,7 @@ public class XmlCommentsDocumentFilter(IReadOnlyDictionary<string, XPathNavigato
             {
                 swaggerDoc.Tags ??= new HashSet<OpenApiTag>();
 
-                var name = nameAndType.Key;
+                var name = nameAndType.Name;
                 var tag = swaggerDoc.Tags.FirstOrDefault((p) => p?.Name == name);
 
                 if (tag is null)
