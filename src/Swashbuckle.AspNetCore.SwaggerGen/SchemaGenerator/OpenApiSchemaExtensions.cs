@@ -145,9 +145,9 @@ public static class OpenApiSchemaExtensions
         }
     }
 
-    // NOTE: Keep the types in sync with those set by ApplyRouteConstraints
     internal static Type InferType(this IReadOnlyCollection<IRouteConstraint> constraints)
     {
+        // NOTE: Keep the types in sync with those set by ApplyRouteConstraints
         var type = constraints
             .Select(GetRouteConstraintType)
             .FirstOrDefault((type) => type is not null);
