@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Constraints;
 using Microsoft.OpenApi;
+using NSubstitute;
 using Swashbuckle.AspNetCore.SwaggerGen.Test.Fixtures;
 using Swashbuckle.AspNetCore.TestSupport;
 
@@ -2227,6 +2228,33 @@ public class JsonSerializerSchemaGeneratorTests
             .First();
         var schema = Subject().GenerateSchema(typeof(string), new SchemaRepository(), parameterInfo: parameterInfo, routeInfo: routeInfo);
         Assert.Equal(JsonSchemaTypes.Integer, schema.Type);
+    }
+
+    [Fact]
+    public void GenerateSchema_ResolvesDataContractOncePerType()
+    {
+        var innerResolver = new JsonSerializerDataContractResolver(new JsonSerializerOptions());
+        var resolver = Substitute.For<ISerializerDataContractResolver>();
+        resolver
+            .GetDataContractForType(Arg.Any<Type>())
+            .Returns((call) => innerResolver.GetDataContractForType(call.Arg<Type>()));
+
+        var subject = new SchemaGenerator(new SchemaGeneratorOptions(), resolver);
+
+        var first = new SchemaRepository();
+        var second = new SchemaRepository();
+
+        subject.GenerateSchema(typeof(ComplexType), first);
+        subject.GenerateSchema(typeof(ComplexType), first);
+        subject.GenerateSchema(typeof(ComplexType), second);
+
+        Assert.Equal(first.Schemas.Keys, second.Schemas.Keys);
+        Assert.Equal(first.Schemas[nameof(ComplexType)].Properties.Keys, second.Schemas[nameof(ComplexType)].Properties.Keys);
+
+        var resolvedTypes = resolver.ReceivedCalls().Select((call) => (Type)call.GetArguments()[0]).ToList();
+
+        Assert.Contains(typeof(ComplexType), resolvedTypes);
+        Assert.Equal(resolvedTypes.Distinct(), resolvedTypes);
     }
 
     private static SchemaGenerator Subject(

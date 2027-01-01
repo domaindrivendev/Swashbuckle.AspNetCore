@@ -17,6 +17,7 @@ public class SchemaGenerator(
 {
     private readonly SchemaGeneratorOptions _generatorOptions = generatorOptions;
     private readonly ISerializerDataContractResolver _serializerDataContractResolver = serializerDataContractResolver;
+    private readonly ConcurrentDictionary<Type, DataContract> _dataContracts = new();
     private readonly ConcurrentDictionary<Type, Type[]> _subTypes = new();
 
     public IOpenApiSchema GenerateSchema(
@@ -312,7 +313,10 @@ public class SchemaGenerator(
 
     private DataContract GetDataContractFor(Type modelType)
     {
-        return _serializerDataContractResolver.GetDataContractForType(modelType);
+        return _dataContracts.GetOrAdd(
+            modelType,
+            static (type, resolver) => resolver.GetDataContractForType(type),
+            _serializerDataContractResolver);
     }
 
     private Type[] GetSubTypesFor(Type baseType)
