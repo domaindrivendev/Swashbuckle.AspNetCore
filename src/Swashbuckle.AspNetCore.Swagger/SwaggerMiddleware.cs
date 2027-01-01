@@ -73,8 +73,6 @@ internal sealed class SwaggerMiddleware
             }
             else
             {
-                // Resolved here rather than as a parameter of this method so that the
-                // generator is not created for requests that are not for a document.
                 var swaggerProvider = httpContext.RequestServices.GetRequiredService<ISwaggerProvider>();
 
                 swagger = swaggerProvider.GetSwagger(
