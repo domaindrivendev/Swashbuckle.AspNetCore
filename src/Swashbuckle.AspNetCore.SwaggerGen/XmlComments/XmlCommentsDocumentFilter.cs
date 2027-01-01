@@ -10,6 +10,7 @@ public class XmlCommentsDocumentFilter(IReadOnlyDictionary<string, XPathNavigato
 
     private readonly IReadOnlyDictionary<string, XPathNavigator> _xmlDocMembers = xmlDocMembers;
     private readonly SwaggerGeneratorOptions _options = options;
+    private readonly XmlCommentsTextCache _textCache = new(options);
 
     public void Apply(OpenApiDocument swaggerDoc, DocumentFilterContext context)
     {
@@ -45,7 +46,7 @@ public class XmlCommentsDocumentFilter(IReadOnlyDictionary<string, XPathNavigato
                     swaggerDoc.Tags.Add(tag);
                 }
 
-                tag.Description ??= XmlCommentsTextHelper.Humanize(summaryNode.InnerXml, _options?.XmlCommentEndOfLine);
+                tag.Description ??= _textCache.GetText(summaryNode);
             }
         }
     }
