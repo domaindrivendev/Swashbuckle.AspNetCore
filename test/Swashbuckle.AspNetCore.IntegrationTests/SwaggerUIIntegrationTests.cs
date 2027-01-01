@@ -1,4 +1,5 @@
-﻿using System.IO.Compression;
+﻿using System.Globalization;
+using System.IO.Compression;
 using System.Net;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -666,6 +667,34 @@ public class SwaggerUIIntegrationTests(ITestOutputHelper outputHelper)
 
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
         Assert.Contains(expectedContent, body);
+    }
+
+    [Fact]
+    public async Task SwaggerUIMiddleware_Matches_Paths_Independently_Of_The_Current_Culture()
+    {
+        // Arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var originalCulture = CultureInfo.CurrentCulture;
+
+        try
+        {
+            // "I" is not the upper case form of "i" in Turkish
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR");
+
+            using var server = TestSite.CreateServer((app) => app.UseSwaggerUI());
+            using var client = server.CreateClient();
+
+            // Act
+            using var response = await client.GetAsync("/swagger/INDEX.HTML", cancellationToken);
+
+            // Assert
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
     }
 
     [Theory]
