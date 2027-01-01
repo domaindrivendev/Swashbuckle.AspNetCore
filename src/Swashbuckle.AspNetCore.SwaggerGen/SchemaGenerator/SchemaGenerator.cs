@@ -17,8 +17,6 @@ public class SchemaGenerator(
 {
     private readonly SchemaGeneratorOptions _generatorOptions = generatorOptions;
     private readonly ISerializerDataContractResolver _serializerDataContractResolver = serializerDataContractResolver;
-
-    // The default selector enumerates every type in the base type's assembly each time it is used
     private readonly ConcurrentDictionary<Type, Type[]> _subTypes = new();
 
     public IOpenApiSchema GenerateSchema(
