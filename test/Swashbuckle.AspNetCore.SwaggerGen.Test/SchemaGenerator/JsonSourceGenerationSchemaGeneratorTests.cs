@@ -1,6 +1,8 @@
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.OpenApi;
 
 namespace Swashbuckle.AspNetCore.SwaggerGen.Test;
@@ -88,6 +90,70 @@ public class JsonSourceGenerationSchemaGeneratorTests
         Assert.Equal(["\"nullable-Low\"", "\"nullable-High\""], schema.Enum.Select((p) => p.ToJsonString()));
     }
 
+    [Fact]
+    public void GenerateSchema_GeneratesObjectSchema_ForTypeWithoutSourceGeneratedMetadata()
+    {
+        var schema = GenerateSchemaFor(typeof(TypeWithoutSourceGeneratedMetadata));
+
+        Assert.Equal(JsonSchemaTypes.Object, schema.Type);
+        Assert.Equal(["Id", "Name"], schema.Properties.Keys);
+        Assert.Null(schema.AnyOf);
+    }
+
+    [Theory]
+    [InlineData(typeof(SourceGeneratedTimeRange?))]
+    [InlineData(typeof(TypeWithoutSourceGeneratedMetadata))]
+    public void GenerateSchema_DoesNotThrowInternally_WhenMetadataIsNotAvailable(Type type)
+    {
+        var threadId = Environment.CurrentManagedThreadId;
+        var exceptions = new List<Exception>();
+
+        // The event is raised on the thread that throws, including for exceptions that are caught
+        void OnFirstChanceException(object sender, FirstChanceExceptionEventArgs args)
+        {
+            if (Environment.CurrentManagedThreadId == threadId)
+            {
+                exceptions.Add(args.Exception);
+            }
+        }
+
+        AppDomain.CurrentDomain.FirstChanceException += OnFirstChanceException;
+
+        try
+        {
+            GenerateSchemaFor(type);
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.FirstChanceException -= OnFirstChanceException;
+        }
+
+        Assert.Empty(exceptions);
+    }
+
+    [Fact]
+    public void GenerateSchema_GeneratesObjectSchema_ForTypeWithInvalidMetadata()
+    {
+        var serializerOptions = new JsonSerializerOptions()
+        {
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+        };
+
+        // Requesting the metadata throws, even when checking if it is available
+        Assert.Throws<InvalidOperationException>(() => serializerOptions.TryGetTypeInfo(typeof(TypeWithInvalidMetadata), out _));
+
+        var generatorOptions = new SchemaGeneratorOptions();
+        var subject = new SchemaGenerator(generatorOptions, new JsonSerializerDataContractResolver(serializerOptions, generatorOptions));
+        var repository = new SchemaRepository();
+
+        subject.GenerateSchema(typeof(TypeWithInvalidMetadata), repository);
+
+        var schema = Assert.IsType<OpenApiSchema>(repository.Schemas[nameof(TypeWithInvalidMetadata)]);
+
+        Assert.Equal(JsonSchemaTypes.Object, schema.Type);
+        Assert.Equal(["Value"], schema.Properties.Keys);
+    }
+
     private static OpenApiSchema GenerateSchemaFor(Type type)
     {
         var repository = new SchemaRepository();
@@ -133,6 +199,19 @@ public class SourceGeneratedForecast
     public SourceGeneratedTimeRange Range { get; set; }
 
     public int TemperatureC { get; set; }
+}
+
+public class TypeWithoutSourceGeneratedMetadata
+{
+    public int Id { get; set; }
+
+    public string Name { get; set; }
+}
+
+public class TypeWithInvalidMetadata
+{
+    [JsonConverter(typeof(PrefixedNullableLevelConverter))]
+    public string Value { get; set; }
 }
 
 public sealed class PrefixedNullableLevelConverter : JsonConverter<SourceGeneratedLevel?>
