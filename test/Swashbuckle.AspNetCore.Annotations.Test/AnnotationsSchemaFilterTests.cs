@@ -297,6 +297,54 @@ public class AnnotationsSchemaFilterTests
         Assert.NotEmpty(schema.Extensions);
     }
 
+    [Fact]
+    public void Apply_ResolvesScopedServicesForSpecifiedFilter_IfTypeDecoratedWithFilterAttribute()
+    {
+        using var serviceProvider = new ServiceCollection()
+            .AddScoped<ScopedService>()
+            .BuildServiceProvider(validateScopes: true);
+
+        var schema = new OpenApiSchema();
+        var context = new SchemaFilterContext(
+            type: typeof(TypeWithScopedServiceSchemaFilter),
+            schemaGenerator: null,
+            schemaRepository: null);
+
+        var subject = new AnnotationsSchemaFilter(serviceProvider);
+
+        subject.Apply(schema, context);
+
+        Assert.Equal("Disposed: False", schema.Description);
+    }
+
+    [Fact]
+    public void Apply_DisposesScopedServicesForSpecifiedFilter_AfterFilterIsApplied()
+    {
+        var services = new List<ScopedService>();
+
+        using var serviceProvider = new ServiceCollection()
+            .AddScoped((_) =>
+            {
+                var service = new ScopedService();
+                services.Add(service);
+                return service;
+            })
+            .BuildServiceProvider(validateScopes: true);
+
+        var context = new SchemaFilterContext(
+            type: typeof(TypeWithScopedServiceSchemaFilter),
+            schemaGenerator: null,
+            schemaRepository: null);
+
+        var subject = new AnnotationsSchemaFilter(serviceProvider);
+
+        subject.Apply(new OpenApiSchema(), context);
+        subject.Apply(new OpenApiSchema(), context);
+
+        Assert.Equal(2, services.Count);
+        Assert.All(services, (service) => Assert.True(service.IsDisposed));
+    }
+
     private static SchemaFilterContext ContextForProperty(string propertyName)
         => ContextForProperty(typeof(TypeWithNullableComposedSchemas), propertyName);
 
@@ -332,6 +380,22 @@ public class AnnotationsSchemaFilterTests
 
         [SwaggerSchema(Nullable = false)]
         public object AllOfProperty { get; set; }
+    }
+
+    [SwaggerSchemaFilter(typeof(ScopedServiceSchemaFilter))]
+    private class TypeWithScopedServiceSchemaFilter;
+
+    private class ScopedServiceSchemaFilter(ScopedService service) : ISchemaFilter
+    {
+        public void Apply(IOpenApiSchema schema, SchemaFilterContext context)
+            => schema.Description = $"Disposed: {service.IsDisposed}";
+    }
+
+    private sealed class ScopedService : IDisposable
+    {
+        public bool IsDisposed { get; private set; }
+
+        public void Dispose() => IsDisposed = true;
     }
 
     private static AnnotationsSchemaFilter Subject()

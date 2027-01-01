@@ -41,8 +41,11 @@ public class AnnotationsSchemaFilter(IServiceProvider serviceProvider) : ISchema
 
         if (schemaFilterAttribute != null)
         {
+            // This filter outlives any request, so a scope is needed to resolve any scoped services the specified filter depends on
+            using var scope = _serviceProvider.CreateScope();
+
             var filter = (ISchemaFilter)ActivatorUtilities.CreateInstance(
-                _serviceProvider,
+                scope.ServiceProvider,
                 schemaFilterAttribute.Type,
                 schemaFilterAttribute.Arguments);
 
