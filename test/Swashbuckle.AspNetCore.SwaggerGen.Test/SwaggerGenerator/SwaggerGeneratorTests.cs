@@ -1515,7 +1515,7 @@ public class SwaggerGeneratorTests
     [InlineData(499, "Client Error")]
     [InlineData(500, "Internal Server Error")]
     [InlineData(599, "Server Error")]
-    [InlineData(4999, "Client Error")]
+    [InlineData(4001, "Client Error")]
     [InlineData(600, null)]
     [InlineData(0, null)]
     public void GetSwagger_SetsResponseDescription_ForStatusCode(int statusCode, string expected)
