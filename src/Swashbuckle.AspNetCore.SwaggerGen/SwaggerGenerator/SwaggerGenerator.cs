@@ -146,7 +146,8 @@ public class SwaggerGenerator(
                 return !(_options.IgnoreObsoleteActions && attributes.OfType<ObsoleteAttribute>().Any()) &&
                        !attributes.OfType<SwaggerIgnoreAttribute>().Any() &&
                        _options.DocInclusionPredicate(documentName, p);
-            });
+            })
+            .ToList();
 
         var schemaRepository = new SchemaRepository(documentName);
 
