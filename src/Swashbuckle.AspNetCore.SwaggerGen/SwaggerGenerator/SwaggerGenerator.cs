@@ -142,12 +142,9 @@ public class SwaggerGenerator(
         var applicableApiDescriptions = _apiDescriptionsProvider.ApiDescriptionGroups.Items
             .SelectMany((p) => p.Items)
             .Where((p) =>
-            {
-                var attributes = p.CustomAttributes().ToList();
-                return !(_options.IgnoreObsoleteActions && attributes.OfType<ObsoleteAttribute>().Any()) &&
-                       !attributes.OfType<SwaggerIgnoreAttribute>().Any() &&
-                       _options.DocInclusionPredicate(documentName, p);
-            });
+                !(_options.IgnoreObsoleteActions && p.HasCustomAttribute<ObsoleteAttribute>()) &&
+                !p.HasCustomAttribute<SwaggerIgnoreAttribute>() &&
+                _options.DocInclusionPredicate(documentName, p));
 
         var schemaRepository = new SchemaRepository(documentName);
 
@@ -351,7 +348,7 @@ public class SwaggerGenerator(
                 Parameters = await parametersGenerator(apiDescription, schemaRepository, document),
                 RequestBody = await bodyGenerator(apiDescription, schemaRepository, document),
                 Responses = GenerateResponses(apiDescription, schemaRepository),
-                Deprecated = apiDescription.CustomAttributes().OfType<ObsoleteAttribute>().Any(),
+                Deprecated = apiDescription.HasCustomAttribute<ObsoleteAttribute>(),
                 Summary = GenerateSummary(apiDescription),
                 Description = GenerateDescription(apiDescription),
             };
@@ -909,8 +906,7 @@ public class SwaggerGenerator(
         if (apiDescription.TryGetMethodInfo(out MethodInfo methodInfo))
         {
             var actionContentTypes = methodInfo
-                .GetCustomAttributes(true)
-                .OfType<ConsumesAttribute>()
+                .GetCustomAttributes<ConsumesAttribute>(true)
                 .SelectMany((p) => p.ContentTypes)
                 .Distinct();
 
@@ -919,8 +915,7 @@ public class SwaggerGenerator(
                 return actionContentTypes;
             }
 
-            var controllerContentTypes = (methodInfo.DeclaringType?.GetCustomAttributes(true) ?? [])
-                .OfType<ConsumesAttribute>()
+            var controllerContentTypes = (methodInfo.DeclaringType?.GetCustomAttributes<ConsumesAttribute>(true) ?? [])
                 .SelectMany((p) => p.ContentTypes)
                 .Distinct();
 
@@ -1074,6 +1069,11 @@ public class SwaggerGenerator(
             .DefaultIfEmpty(new ApiResponseType { StatusCode = 200 })
             .OrderBy((responseType) => responseType.IsDefaultResponse() ? 1 : 0);
 
+        // If there's content types explicitly specified via ProducesAttribute, they apply to every response with a model type
+        string[] explicitContentTypes = [.. apiDescription.CustomAttributes<ProducesAttribute>()
+            .SelectMany((p) => p.ContentTypes)
+            .Distinct()];
+
         var responses = new OpenApiResponses();
 
         // Multiple response types can be reported for the same status code from .NET 11, e.g.
@@ -1083,16 +1083,16 @@ public class SwaggerGenerator(
             (responseType) => responseType.IsDefaultResponse() ? "default" : responseType.StatusCode.ToString()))
         {
             var statusCode = responsesForStatusCode.Key;
-            responses.Add(statusCode, GenerateResponse(apiDescription, schemaRepository, statusCode, [.. responsesForStatusCode]));
+            responses.Add(statusCode, GenerateResponse(schemaRepository, statusCode, [.. responsesForStatusCode], explicitContentTypes));
         }
         return responses;
     }
 
     private OpenApiResponse GenerateResponse(
-        ApiDescription apiDescription,
         SchemaRepository schemaRepository,
         string statusCode,
-        IReadOnlyList<ApiResponseType> apiResponseTypes)
+        IReadOnlyList<ApiResponseType> apiResponseTypes,
+        string[] explicitContentTypes)
     {
         var description = apiResponseTypes
             .Select((responseType) => responseType.Description)
@@ -1116,7 +1116,7 @@ public class SwaggerGenerator(
         {
             var modelType = apiResponseType.ModelMetadata?.ModelType ?? apiResponseType.Type;
 
-            foreach (var contentType in InferResponseContentTypes(apiDescription, apiResponseType))
+            foreach (var contentType in InferResponseContentTypes(apiResponseType, explicitContentTypes))
             {
                 if (!schemasByContentType.TryGetValue(contentType, out var schemas))
                 {
@@ -1153,7 +1153,7 @@ public class SwaggerGenerator(
             : new OpenApiSchema { AnyOf = [.. schemas] };
     }
 
-    private static IEnumerable<string> InferResponseContentTypes(ApiDescription apiDescription, ApiResponseType apiResponseType)
+    private static IEnumerable<string> InferResponseContentTypes(ApiResponseType apiResponseType, string[] explicitContentTypes)
     {
         // If there's no associated model type, return an empty list (i.e. no content)
         if (apiResponseType.ModelMetadata == null &&
@@ -1162,12 +1162,7 @@ public class SwaggerGenerator(
             return [];
         }
 
-        // If there's content types explicitly specified via ProducesAttribute, use them
-        var explicitContentTypes = apiDescription.CustomAttributes().OfType<ProducesAttribute>()
-            .SelectMany((p) => p.ContentTypes)
-            .Distinct();
-
-        if (explicitContentTypes.Any())
+        if (explicitContentTypes.Length > 0)
         {
             return explicitContentTypes;
         }
