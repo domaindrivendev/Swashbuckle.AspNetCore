@@ -1504,6 +1504,42 @@ public class SwaggerGeneratorTests
         Assert.Empty(responseDefault.Content.Keys);
     }
 
+    [Theory]
+    [InlineData(100, "Continue")]
+    [InlineData(199, "Information")]
+    [InlineData(200, "OK")]
+    [InlineData(299, "Success")]
+    [InlineData(308, "Permanent Redirect")]
+    [InlineData(399, "Redirect")]
+    [InlineData(404, "Not Found")]
+    [InlineData(499, "Client Error")]
+    [InlineData(500, "Internal Server Error")]
+    [InlineData(599, "Server Error")]
+    [InlineData(4001, "Client Error")]
+    [InlineData(600, null)]
+    [InlineData(0, null)]
+    public void GetSwagger_SetsResponseDescription_ForStatusCode(int statusCode, string expected)
+    {
+        var subject = Subject(
+            apiDescriptions:
+            [
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionWithNoParameters),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "resource",
+                    supportedResponseTypes: [new ApiResponseType { StatusCode = statusCode }])
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        var response = Assert.Single(operation.Responses);
+        Assert.Equal(statusCode.ToString(), response.Key);
+        Assert.Equal(expected, response.Value.Description);
+    }
+
     [Fact]
     public void GetSwagger_MergesMultipleResponseTypesForSameStatusCode_IntoAnyOf()
     {

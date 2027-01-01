@@ -129,6 +129,30 @@ public class XmlCommentsOperationFilterTests
         Assert.Equal("Description for default response", operation.Responses["default"].Description);
     }
 
+    [Fact]
+    public void Apply_SetsSameDescriptions_WhenAppliedMultipleTimes()
+    {
+        var methodInfo = typeof(FakeControllerWithXmlComments)
+            .GetMethod(nameof(FakeControllerWithXmlComments.ActionWithResponseTags));
+        var apiDescription = ApiDescriptionFactory.Create(methodInfo: methodInfo, groupName: "v1", httpMethod: "POST", relativePath: "resource");
+        var filterContext = new OperationFilterContext(apiDescription, null, null, null, methodInfo: methodInfo);
+
+        var subject = Subject();
+
+        for (int i = 0; i < 2; i++)
+        {
+            var operation = new OpenApiOperation { Responses = [] };
+
+            subject.Apply(operation, filterContext);
+
+            // Each response must have its own description, even though they are siblings with the same name
+            Assert.Equal(["200", "400", "default"], operation.Responses.Keys.Order());
+            Assert.Equal("Description for 200 response", operation.Responses["200"].Description);
+            Assert.Equal("Description for 400 response", operation.Responses["400"].Description);
+            Assert.Equal("Description for default response", operation.Responses["default"].Description);
+        }
+    }
+
     private static XmlCommentsOperationFilter Subject()
     {
         using var xml = File.OpenText(typeof(FakeControllerWithXmlComments).Assembly.GetName().Name + ".xml");

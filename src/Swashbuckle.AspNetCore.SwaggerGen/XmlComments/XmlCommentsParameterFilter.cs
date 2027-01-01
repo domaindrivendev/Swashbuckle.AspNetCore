@@ -7,7 +7,7 @@ namespace Swashbuckle.AspNetCore.SwaggerGen;
 public class XmlCommentsParameterFilter(IReadOnlyDictionary<string, XPathNavigator> xmlDocMembers, SwaggerGeneratorOptions options) : IParameterFilter
 {
     private readonly IReadOnlyDictionary<string, XPathNavigator> _xmlDocMembers = xmlDocMembers;
-    private readonly SwaggerGeneratorOptions _options = options;
+    private readonly XmlCommentsTextCache _textCache = new(options);
 
     public void Apply(IOpenApiParameter parameter, ParameterFilterContext context)
     {
@@ -30,7 +30,7 @@ public class XmlCommentsParameterFilter(IReadOnlyDictionary<string, XPathNavigat
         var summaryNode = propertyNode.SelectFirstChild("summary");
         if (summaryNode != null)
         {
-            parameter.Description = XmlCommentsTextHelper.Humanize(summaryNode.InnerXml, _options?.XmlCommentEndOfLine);
+            parameter.Description = _textCache.GetText(summaryNode);
             parameter.Schema.Description = null; // No need to duplicate
         }
 
@@ -69,7 +69,7 @@ public class XmlCommentsParameterFilter(IReadOnlyDictionary<string, XPathNavigat
 
         if (paramNode != null)
         {
-            parameter.Description = XmlCommentsTextHelper.Humanize(paramNode.InnerXml, _options?.XmlCommentEndOfLine);
+            parameter.Description = _textCache.GetText(paramNode);
 
             if (parameter is OpenApiParameter concrete)
             {

@@ -49,7 +49,7 @@ internal sealed class SwaggerMiddleware
         _templateBinder = templateBinderFactory.Create(RoutePatternFactory.Parse(_options.RouteTemplate));
     }
 
-    public async Task Invoke(HttpContext httpContext, ISwaggerProvider swaggerProvider)
+    public async Task Invoke(HttpContext httpContext)
     {
         if (!RequestingSwaggerDocument(httpContext.Request, out string documentName, out string extension))
         {
@@ -73,6 +73,8 @@ internal sealed class SwaggerMiddleware
             }
             else
             {
+                var swaggerProvider = httpContext.RequestServices.GetRequiredService<ISwaggerProvider>();
+
                 swagger = swaggerProvider.GetSwagger(
                     documentName: documentName,
                     host: null,
