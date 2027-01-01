@@ -1,6 +1,7 @@
 ﻿using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using CliExampleWithFactory;
 using Swashbuckle.AspNetCore.TestSupport.Utilities;
 using Xunit;
 
@@ -20,6 +21,23 @@ public static class ToolTests
         ], nameof(Can_Output_Swagger_Document_Names));
         var expected = $"\"1.0\"{Environment.NewLine}\"2.0\"{Environment.NewLine}";
         Assert.Equal(expected, result);
+    }
+
+    [Theory]
+    [InlineData("_list")]
+    [InlineData("_tofile")]
+    public static async Task Disposes_Host_Created_By_SwaggerHostFactory(string command)
+    {
+        var assemblyPath = typeof(SwaggerHostFactory).Assembly.Location;
+        DisposalProbe.Reset();
+
+        await RunToStringCommandAsync(outputPath => command == "_list"
+            ? [command, "--output", outputPath, assemblyPath]
+            : [command, "--output", outputPath, assemblyPath, "v1"]);
+
+        Assert.Equal(1, DisposalProbe.Created);
+        Assert.Equal(1, DisposalProbe.Disposed);
+        Assert.Equal(1, DisposalProbe.HostsDisposed);
     }
 
     [Fact]
