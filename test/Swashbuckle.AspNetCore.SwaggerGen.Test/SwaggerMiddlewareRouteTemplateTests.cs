@@ -1,3 +1,4 @@
+using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -96,6 +97,51 @@ public static class SwaggerMiddlewareRouteTemplateTests
 
         Assert.Equal(expectedCount, count);
         Assert.Equal(expectedCount is 0 ? 404 : 200, context.Response.StatusCode);
+    }
+
+    [Fact]
+    public static async Task UseSwagger_Does_Not_Resolve_The_Swagger_Provider_If_There_Is_An_Async_Provider()
+    {
+        var count = 0;
+        var asyncSwaggerProvider = Substitute.For<IAsyncSwaggerProvider>();
+        asyncSwaggerProvider
+            .GetSwaggerAsync("v1", Arg.Any<string>(), Arg.Any<string>())
+            .Returns(new OpenApiDocument()
+            {
+                Info = new OpenApiInfo() { Title = "Async API", Version = "v1" },
+            });
+
+        using var services = new ServiceCollection()
+            .AddRoutingCore()
+            .AddSingleton(asyncSwaggerProvider)
+            .AddTransient((_) =>
+            {
+                count++;
+                return Substitute.For<ISwaggerProvider>();
+            })
+            .BuildServiceProvider();
+
+        var app = new ApplicationBuilder(services);
+        app.UseSwagger(new SwaggerOptions());
+        var pipeline = app.Build();
+
+        using var scope = services.CreateScope();
+        using var body = new MemoryStream();
+
+        var context = new DefaultHttpContext()
+        {
+            RequestServices = scope.ServiceProvider,
+        };
+
+        context.Request.Method = HttpMethods.Get;
+        context.Request.Path = "/swagger/v1/swagger.json";
+        context.Response.Body = body;
+
+        await pipeline(context);
+
+        Assert.Equal(200, context.Response.StatusCode);
+        Assert.Contains("Async API", Encoding.UTF8.GetString(body.ToArray()));
+        Assert.Equal(0, count);
     }
 
     private static (RequestDelegate Pipeline, IServiceProvider Services) CreatePipeline()
