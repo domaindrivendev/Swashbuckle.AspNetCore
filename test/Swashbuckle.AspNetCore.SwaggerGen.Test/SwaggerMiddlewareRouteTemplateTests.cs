@@ -49,6 +49,55 @@ public static class SwaggerMiddlewareRouteTemplateTests
         Assert.Equal(expectedContentType, context.Response.ContentType);
     }
 
+    [Theory]
+    [InlineData("GET", "/", 0)]
+    [InlineData("GET", "/api/products", 0)]
+    [InlineData("POST", "/swagger/v1/swagger.json", 0)]
+    [InlineData("GET", "/swagger/v1/swagger.json", 1)]
+    public static async Task UseSwagger_Only_Resolves_The_Swagger_Provider_For_Document_Requests(
+        string method,
+        string path,
+        int expectedCount)
+    {
+        var count = 0;
+        var swaggerProvider = Substitute.For<ISwaggerProvider>();
+        swaggerProvider
+            .GetSwagger("v1", Arg.Any<string>(), Arg.Any<string>())
+            .Returns(new OpenApiDocument()
+            {
+                Info = new OpenApiInfo() { Title = "Test API", Version = "v1" },
+            });
+
+        using var services = new ServiceCollection()
+            .AddRoutingCore()
+            .AddTransient((_) =>
+            {
+                count++;
+                return swaggerProvider;
+            })
+            .BuildServiceProvider();
+
+        var app = new ApplicationBuilder(services);
+        app.UseSwagger(new SwaggerOptions());
+        var pipeline = app.Build();
+
+        using var scope = services.CreateScope();
+
+        var context = new DefaultHttpContext()
+        {
+            RequestServices = scope.ServiceProvider,
+        };
+
+        context.Request.Method = method;
+        context.Request.Path = path;
+        context.Response.Body = new MemoryStream();
+
+        await pipeline(context);
+
+        Assert.Equal(expectedCount, count);
+        Assert.Equal(expectedCount is 0 ? 404 : 200, context.Response.StatusCode);
+    }
+
     private static (RequestDelegate Pipeline, IServiceProvider Services) CreatePipeline()
     {
         var swaggerProvider = Substitute.For<ISwaggerProvider>();
