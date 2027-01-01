@@ -154,6 +154,26 @@ public class JsonSourceGenerationSchemaGeneratorTests
         Assert.Equal(["Value"], schema.Properties.Keys);
     }
 
+    [Fact]
+    public void GenerateSchema_GeneratesEnumValues_WhenResolverThrowsForNullableEnum()
+    {
+        var serializerOptions = new JsonSerializerOptions()
+        {
+            TypeInfoResolver = new NullableNotSupportedResolver(),
+        };
+
+        var generatorOptions = new SchemaGeneratorOptions();
+        var subject = new SchemaGenerator(generatorOptions, new JsonSerializerDataContractResolver(serializerOptions, generatorOptions));
+        var repository = new SchemaRepository();
+
+        subject.GenerateSchema(typeof(SourceGeneratedLevel?), repository);
+
+        var schema = Assert.IsType<OpenApiSchema>(repository.Schemas[nameof(SourceGeneratedLevel)]);
+
+        Assert.Equal(JsonSchemaTypes.String, schema.Type);
+        Assert.Equal(["\"Low\"", "\"High\""], schema.Enum.Select((p) => p.ToJsonString()));
+    }
+
     private static OpenApiSchema GenerateSchemaFor(Type type)
     {
         var repository = new SchemaRepository();
@@ -212,6 +232,19 @@ public class TypeWithInvalidMetadata
 {
     [JsonConverter(typeof(PrefixedNullableLevelConverter))]
     public string Value { get; set; }
+}
+
+public sealed class NullableNotSupportedResolver : IJsonTypeInfoResolver
+{
+    public JsonTypeInfo GetTypeInfo(Type type, JsonSerializerOptions options)
+    {
+        if (Nullable.GetUnderlyingType(type) is not null)
+        {
+            throw new NotSupportedException($"{type} is not supported.");
+        }
+
+        return ((IJsonTypeInfoResolver)SourceGenerationContext.Default).GetTypeInfo(type, options);
+    }
 }
 
 public sealed class PrefixedNullableLevelConverter : JsonConverter<SourceGeneratedLevel?>
