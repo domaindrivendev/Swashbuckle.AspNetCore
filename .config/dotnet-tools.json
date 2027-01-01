@@ -3,7 +3,7 @@
   "isRoot": true,
   "tools": {
     "dotnet-reportgenerator-globaltool": {
-      "version": "5.6.1",
+      "version": "5.6.5",
       "commands": [
         "reportgenerator"
       ],
@@ -17,28 +17,28 @@
       "rollForward": false
     },
     "markdownsnippets.tool": {
-      "version": "30.0.1",
+      "version": "31.0.0",
       "commands": [
         "mdsnippets"
       ],
       "rollForward": false
     },
     "martincostello.waitfornugetpackage": {
-      "version": "1.4.0",
+      "version": "1.4.1",
       "commands": [
         "dotnet-wait-for-package"
       ],
       "rollForward": false
     },
     "meziantou.framework.nugetpackagevalidation.tool": {
-      "version": "2.0.24",
+      "version": "2.0.31",
       "commands": [
         "meziantou.validate-nuget-package"
       ],
       "rollForward": false
     },
     "microsoft.openapi.kiota": {
-      "version": "1.39.0",
+      "version": "1.40.0",
       "commands": [
         "kiota"
       ],

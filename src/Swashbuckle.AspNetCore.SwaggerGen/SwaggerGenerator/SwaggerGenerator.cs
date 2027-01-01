@@ -5,7 +5,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
 using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.Annotations;
 using Swashbuckle.AspNetCore.Swagger;
@@ -528,7 +530,7 @@ public class SwaggerGenerator(
                         {
                             if (content is OpenApiMediaType mediaType)
                             {
-                                mediaType.Schema = GenerateSchema(responseModel.Type, schemaRepository);
+                                mediaType.Schema = GenerateResponseSchema(responseModel.Type, schemaRepository);
                             }
                         }
                     }
@@ -650,7 +652,7 @@ public class SwaggerGenerator(
                 apiParameter.PropertyInfo(),
                 apiParameter.ParameterInfo(),
                 apiParameter.RouteInfo)
-            : new OpenApiSchema { Type = JsonSchemaTypes.String };
+            : GenerateSchemaFromRouteConstraints(apiParameter.RouteInfo, schemaRepository);
 
         var description = schema.Description;
         if (string.IsNullOrEmpty(description) &&
@@ -670,6 +672,19 @@ public class SwaggerGenerator(
             Description = description,
             Style = GetParameterStyle(type, apiParameter.Source)
         };
+    }
+
+    // A route parameter that isn't declared by the action has no model type, so its route constraints are the only source of type information
+    private IOpenApiSchema GenerateSchemaFromRouteConstraints(ApiParameterRouteInfo routeInfo, SchemaRepository schemaRepository)
+    {
+        var constraints = routeInfo?.Constraints?.ToList();
+
+        if (constraints is not { Count: > 0 })
+        {
+            return new OpenApiSchema { Type = JsonSchemaTypes.String };
+        }
+
+        return GenerateSchema(constraints.InferType(), schemaRepository, routeInfo: routeInfo);
     }
 
     private static ParameterStyle? GetParameterStyle(Type type, BindingSource source)
@@ -745,6 +760,27 @@ public class SwaggerGenerator(
         try
         {
             return _schemaGenerator.GenerateSchema(type, schemaRepository, propertyInfo, parameterInfo, routeInfo);
+        }
+        catch (Exception ex)
+        {
+            throw new SwaggerGeneratorException(
+                message: $"Failed to generate schema for type - {type}. See inner exception",
+                innerException: ex);
+        }
+    }
+
+    private IOpenApiSchema GenerateResponseSchema(Type type, SchemaRepository schemaRepository)
+    {
+        // MVC can write a response value differently to a property of the same type, see SchemaGenerator.GenerateSchemaForResponse.
+        // Only the built-in type itself, as a derived generator can re-implement ISchemaGenerator.GenerateSchema.
+        if (_schemaGenerator is not SchemaGenerator schemaGenerator || schemaGenerator.GetType() != typeof(SchemaGenerator))
+        {
+            return GenerateSchema(type, schemaRepository);
+        }
+
+        try
+        {
+            return schemaGenerator.GenerateSchemaForResponse(type, schemaRepository);
         }
         catch (Exception ex)
         {
@@ -962,9 +998,21 @@ public class SwaggerGenerator(
                 if (schema is not OpenApiSchemaReference ||
                     (formParameter.ModelMetadata?.ModelType is not null && (Nullable.GetUnderlyingType(formParameter.ModelMetadata.ModelType) ?? formParameter.ModelMetadata.ModelType).IsEnum))
                 {
-                    var name = _options.DescribeAllParametersInCamelCase
-                        ? formParameter.Name.ToCamelCase()
-                        : formParameter.Name;
+                    var name = formParameter.Name;
+
+#if !NET12_0_OR_GREATER
+                    // Before ASP.NET Core 12, ApiExplorer leaves the parameter's name out of the names of its properties (dotnet/aspnetcore#68344)
+                    if (formParameter.ParameterDescriptor is ControllerParameterDescriptor { BindingInfo.BinderModelName: { Length: > 0 } prefix } &&
+                        formParameter.ModelMetadata?.MetadataKind == ModelMetadataKind.Property)
+                    {
+                        name = $"{prefix}.{name}";
+                    }
+#endif
+
+                    if (_options.DescribeAllParametersInCamelCase)
+                    {
+                        name = name.ToCamelCase();
+                    }
 
                     properties.Add(name, schema);
 
@@ -1080,7 +1128,7 @@ public class SwaggerGenerator(
 
                 if (seenModelTypesByContentType[contentType].Add(modelType ?? typeof(void)))
                 {
-                    schemas.Add(GenerateSchema(modelType, schemaRepository));
+                    schemas.Add(GenerateResponseSchema(modelType, schemaRepository));
                 }
             }
         }

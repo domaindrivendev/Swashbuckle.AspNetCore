@@ -44,7 +44,7 @@ jobs:
         args: -color
 
     - name: Lint workflows with zizmor
-      uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
+      uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
       with:
         persona: pedantic
 
@@ -56,9 +56,9 @@ jobs:
           **/*.md
 
     - name: Setup Node
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
-        node-version: '24.x'
+        node-version: '26.x'
 
     - name: Install Spectral
       run: npm install --global "@stoplight/spectral-cli@${SPECTRAL_VERSION}"

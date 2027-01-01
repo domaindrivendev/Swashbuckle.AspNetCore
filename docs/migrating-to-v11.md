@@ -33,6 +33,9 @@ extensively you use the Swashbuckle.AspNetCore extensibility points, such as cus
 exposed in the public API of Swashbuckle.AspNetCore. The [v3 upgrade guide for Microsoft.OpenApi][microsoft-openapi-v3-migration-guide]
 should be your primary reference when migrating.
 
+> [!IMPORTANT]  
+> Using Microsoft.OpenApi v2.x and Microsoft.OpenApi v3.x in the same application is not supported.
+
 The changes in Microsoft.OpenApi v3 are much smaller in scope than those in v2. The most likely ones to affect Swashbuckle.AspNetCore
 users are:
 

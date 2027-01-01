@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Constraints;
 using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.Swagger;
 using Swashbuckle.AspNetCore.SwaggerGen.Test.Fixtures;
@@ -1082,6 +1083,163 @@ public class SwaggerGeneratorTests
         Assert.Equal(JsonSchemaTypes.String, parameter.Schema.Type);
     }
 
+    public static TheoryData<IRouteConstraint, JsonSchemaType, string> TypedRouteConstraints() => new()
+    {
+        { new BoolRouteConstraint(), JsonSchemaTypes.Boolean, null },
+        { new DateTimeRouteConstraint(), JsonSchemaTypes.String, "date-time" },
+        { new DecimalRouteConstraint(), JsonSchemaTypes.Number, "double" },
+        { new DoubleRouteConstraint(), JsonSchemaTypes.Number, "double" },
+        { new FloatRouteConstraint(), JsonSchemaTypes.Number, "float" },
+        { new GuidRouteConstraint(), JsonSchemaTypes.String, "uuid" },
+        { new IntRouteConstraint(), JsonSchemaTypes.Integer, "int32" },
+        { new LongRouteConstraint(), JsonSchemaTypes.Integer, "int64" },
+    };
+
+    [Theory]
+    [MemberData(nameof(TypedRouteConstraints))]
+    public void GetSwagger_SetsParameterTypeFromRouteConstraint_IfApiParameterHasNoCorrespondingActionParameter(
+        IRouteConstraint constraint,
+        JsonSchemaType expectedType,
+        string expectedFormat)
+    {
+        var schema = GetSchemaForPathParameterWithNoActionParameter(constraint);
+
+        Assert.Equal(expectedType, schema.Type);
+        Assert.Equal(expectedFormat, schema.Format);
+    }
+
+    [Fact]
+    public void GetSwagger_AppliesAllRouteConstraints_IfApiParameterHasNoCorrespondingActionParameter()
+    {
+        var schema = GetSchemaForPathParameterWithNoActionParameter(new IntRouteConstraint(), new RangeRouteConstraint(1, 10));
+
+        Assert.Equal(JsonSchemaTypes.Integer, schema.Type);
+        Assert.Equal("int32", schema.Format);
+        Assert.Equal("1", schema.Minimum);
+        Assert.Equal("10", schema.Maximum);
+    }
+
+    [Fact]
+    public void GetSwagger_AppliesUntypedRouteConstraints_IfApiParameterHasNoCorrespondingActionParameter()
+    {
+        var schema = GetSchemaForPathParameterWithNoActionParameter(new MaxLengthRouteConstraint(3));
+
+        Assert.Equal(JsonSchemaTypes.String, schema.Type);
+        Assert.Null(schema.Format);
+        Assert.Equal(3, schema.MaxLength);
+    }
+
+    public static TheoryData<IRouteConstraint, string, string> StandaloneNumericRouteConstraints() => new()
+    {
+        { new MinRouteConstraint(1), "1", null },
+        { new MaxRouteConstraint(10), null, "10" },
+        { new RangeRouteConstraint(1, 10), "1", "10" },
+    };
+
+    [Theory]
+    [MemberData(nameof(StandaloneNumericRouteConstraints))]
+    public void GetSwagger_InfersInt64FromNumericRouteConstraint_IfApiParameterHasNoCorrespondingActionParameterOrTypeConstraint(
+        IRouteConstraint constraint,
+        string expectedMinimum,
+        string expectedMaximum)
+    {
+        var schema = GetSchemaForPathParameterWithNoActionParameter(constraint);
+
+        Assert.Equal(JsonSchemaTypes.Integer, schema.Type);
+        Assert.Equal("int64", schema.Format);
+        Assert.Equal(expectedMinimum, schema.Minimum);
+        Assert.Equal(expectedMaximum, schema.Maximum);
+    }
+
+    [Fact]
+    public void GetSwagger_PrefersTypeConstraintOverNumericRouteConstraint_IfApiParameterHasNoCorrespondingActionParameter()
+    {
+        var schema = GetSchemaForPathParameterWithNoActionParameter(new MinRouteConstraint(1), new IntRouteConstraint());
+
+        Assert.Equal(JsonSchemaTypes.Integer, schema.Type);
+        Assert.Equal("int32", schema.Format);
+        Assert.Equal("1", schema.Minimum);
+    }
+
+    [Fact]
+    public void GetSwagger_AppliesRouteConstraintsBeforeSchemaFilters_IfApiParameterHasNoCorrespondingActionParameter()
+    {
+        var filter = new MinimumSchemaFilter("5");
+
+        var schema = GetSchemaForPathParameterWithNoActionParameter(
+            [new IntRouteConstraint(), new MinRouteConstraint(1)],
+            schemaFilters: [filter]);
+
+        Assert.Equal("1", filter.OriginalMinimum);
+        Assert.Equal("5", schema.Minimum);
+    }
+
+    [Fact]
+    public void GetSwagger_SetsParameterTypeToString_IfApiParameterHasNoCorrespondingActionParameterAndCustomRouteConstraint()
+    {
+        var schema = GetSchemaForPathParameterWithNoActionParameter(new CustomRouteConstraint());
+
+        Assert.Equal(JsonSchemaTypes.String, schema.Type);
+        Assert.Null(schema.Format);
+    }
+
+    [Fact]
+    public void GetSwagger_IgnoresCustomRouteConstraint_IfApiParameterHasNoCorrespondingActionParameterAndOtherRouteConstraints()
+    {
+        var schema = GetSchemaForPathParameterWithNoActionParameter(
+            new CustomRouteConstraint(),
+            new IntRouteConstraint(),
+            new MinRouteConstraint(1));
+
+        Assert.Equal(JsonSchemaTypes.Integer, schema.Type);
+        Assert.Equal("int32", schema.Format);
+        Assert.Equal("1", schema.Minimum);
+    }
+
+    private sealed class MinimumSchemaFilter(string minimum) : ISchemaFilter
+    {
+        public string OriginalMinimum { get; private set; }
+
+        public void Apply(IOpenApiSchema schema, SchemaFilterContext context)
+        {
+            OriginalMinimum = schema.Minimum;
+            ((OpenApiSchema)schema).Minimum = minimum;
+        }
+    }
+
+    private static IOpenApiSchema GetSchemaForPathParameterWithNoActionParameter(params IRouteConstraint[] constraints)
+        => GetSchemaForPathParameterWithNoActionParameter(constraints, schemaFilters: null);
+
+    private static IOpenApiSchema GetSchemaForPathParameterWithNoActionParameter(IRouteConstraint[] constraints, List<ISchemaFilter> schemaFilters)
+    {
+        var subject = Subject(
+            schemaFilters: schemaFilters,
+            apiDescriptions:
+            [
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionWithNoParameters),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "resource/{param}",
+                    parameterDescriptions:
+                    [
+                        new ApiParameterDescription
+                        {
+                            Name = "param",
+                            Source = BindingSource.Path,
+                            RouteInfo = new ApiParameterRouteInfo { Constraints = constraints }
+                        }
+                    ])
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource/{param}"].Operations[HttpMethod.Post];
+        var parameter = Assert.Single(operation.Parameters);
+        return parameter.Schema;
+    }
+
     [Fact]
     public void GetSwagger_GeneratesRequestBody_ForFirstApiParameterThatIsBoundToBody()
     {
@@ -1473,6 +1631,182 @@ public class SwaggerGeneratorTests
         var schema = content.Value.Schema;
         Assert.Null(schema.AnyOf);
         Assert.IsType<OpenApiSchemaReference>(schema);
+    }
+
+    [Fact]
+    public void GetSwagger_PassesResponseTypeToSchemaFilters_IfActionReturnsAsyncEnumerable()
+    {
+        var schemaFilter = new RecordingSchemaFilter();
+        var subject = Subject(
+            apiDescriptions:
+            [
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionWithAsyncEnumerableReturnValue),
+                    groupName: "v1",
+                    httpMethod: "GET",
+                    relativePath: "resource",
+                    supportedResponseTypes:
+                    [
+                        new ApiResponseType
+                        {
+                            ApiResponseFormats = [new ApiResponseFormat { MediaType = "application/json" }],
+                            StatusCode = 200,
+                        }
+                    ])
+            ],
+            schemaFilters: [schemaFilter]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var schema = document.Paths["/resource"].Operations[HttpMethod.Get].Responses["200"].Content["application/json"].Schema;
+        Assert.Equal(JsonSchemaTypes.Array, schema.Type);
+        var itemsSchema = Assert.IsType<OpenApiSchemaReference>(schema.Items);
+        Assert.Equal("TestDto", itemsSchema.Reference.Id);
+        Assert.Equal(typeof(IAsyncEnumerable<TestDto>), schemaFilter.ContextTypes[schema]);
+    }
+
+    [Theory]
+    [InlineData(typeof(IAsyncEnumerable<TestDto>))]
+    [InlineData(typeof(IAsyncEnumerable<>))]
+    public void GetSwagger_UsesCustomTypeMapping_IfActionReturnsAsyncEnumerable(Type mappingType)
+    {
+        var schemaFilter = new RecordingSchemaFilter();
+        var subject = Subject(
+            apiDescriptions:
+            [
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionWithAsyncEnumerableReturnValue),
+                    groupName: "v1",
+                    httpMethod: "GET",
+                    relativePath: "resource",
+                    supportedResponseTypes:
+                    [
+                        new ApiResponseType
+                        {
+                            ApiResponseFormats = [new ApiResponseFormat { MediaType = "application/json" }],
+                            StatusCode = 200,
+                        }
+                    ])
+            ],
+            schemaFilters: [schemaFilter],
+            customTypeMappings: new Dictionary<Type, Func<IOpenApiSchema>>
+            {
+                [mappingType] = () => new OpenApiSchema { Type = JsonSchemaTypes.String }
+            }
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var schema = document.Paths["/resource"].Operations[HttpMethod.Get].Responses["200"].Content["application/json"].Schema;
+        Assert.Equal(JsonSchemaTypes.String, schema.Type);
+        Assert.Equal(typeof(IAsyncEnumerable<TestDto>), schemaFilter.ContextTypes[schema]);
+        Assert.DoesNotContain("TestDto", document.Components.Schemas.Keys);
+    }
+
+    [Fact]
+    public void GetSwagger_PassesResponseTypeToCustomSchemaGenerator_IfActionReturnsAsyncEnumerable()
+    {
+        var schemaGenerator = new RecordingSchemaGenerator(
+            new SchemaGenerator(new SchemaGeneratorOptions(), new JsonSerializerDataContractResolver(new JsonSerializerOptions())));
+
+        var subject = new SwaggerGenerator(
+            DefaultOptions,
+            new FakeApiDescriptionGroupCollectionProvider(
+            [
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionWithAsyncEnumerableReturnValue),
+                    groupName: "v1",
+                    httpMethod: "GET",
+                    relativePath: "resource",
+                    supportedResponseTypes:
+                    [
+                        new ApiResponseType
+                        {
+                            ApiResponseFormats = [new ApiResponseFormat { MediaType = "application/json" }],
+                            StatusCode = 200,
+                        }
+                    ])
+            ]),
+            schemaGenerator);
+
+        var document = subject.GetSwagger("v1");
+
+        var schema = document.Paths["/resource"].Operations[HttpMethod.Get].Responses["200"].Content["application/json"].Schema;
+        var generated = Assert.Single(schemaGenerator.GeneratedSchemas);
+        Assert.Equal(typeof(IAsyncEnumerable<TestDto>), generated.Type);
+        Assert.Same(generated.Schema, schema);
+    }
+
+    [Theory]
+    [InlineData(nameof(FakeController.ActionWithReturnValue), typeof(int))]
+    [InlineData(nameof(FakeController.ActionWithAsyncEnumerableReturnValue), typeof(IAsyncEnumerable<TestDto>))]
+    public void GetSwagger_UsesReimplementedSchemaGenerator_ForResponseSchema(string actionName, Type responseType)
+    {
+        var schemaGenerator = new ReimplementingSchemaGenerator(
+            new SchemaGeneratorOptions(), new JsonSerializerDataContractResolver(new JsonSerializerOptions()));
+
+        var subject = new SwaggerGenerator(
+            DefaultOptions,
+            new FakeApiDescriptionGroupCollectionProvider(
+            [
+                ApiDescriptionFactory.Create<FakeController>(
+                    _ => actionName,
+                    groupName: "v1",
+                    httpMethod: "GET",
+                    relativePath: "resource",
+                    supportedResponseTypes:
+                    [
+                        new ApiResponseType
+                        {
+                            ApiResponseFormats = [new ApiResponseFormat { MediaType = "application/json" }],
+                            StatusCode = 200,
+                        }
+                    ])
+            ]),
+            schemaGenerator);
+
+        var document = subject.GetSwagger("v1");
+
+        var schema = document.Paths["/resource"].Operations[HttpMethod.Get].Responses["200"].Content["application/json"].Schema;
+        var generated = Assert.Single(schemaGenerator.GeneratedSchemas);
+        Assert.Equal(responseType, generated.Type);
+        Assert.Same(generated.Schema, schema);
+    }
+
+    [Fact]
+    public void GetSwagger_ThrowsSwaggerGeneratorException_IfResponseSchemaCannotBeGenerated()
+    {
+        var mappingException = new InvalidOperationException("Mapping failed");
+        var subject = Subject(
+            apiDescriptions:
+            [
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionWithAsyncEnumerableReturnValue),
+                    groupName: "v1",
+                    httpMethod: "GET",
+                    relativePath: "resource",
+                    supportedResponseTypes:
+                    [
+                        new ApiResponseType
+                        {
+                            ApiResponseFormats = [new ApiResponseFormat { MediaType = "application/json" }],
+                            StatusCode = 200,
+                        }
+                    ])
+            ],
+            customTypeMappings: new Dictionary<Type, Func<IOpenApiSchema>>
+            {
+                [typeof(IAsyncEnumerable<TestDto>)] = () => throw mappingException
+            }
+        );
+
+        var exception = Assert.Throws<SwaggerGeneratorException>(() => subject.GetSwagger("v1"));
+        var schemaException = Assert.IsType<SwaggerGeneratorException>(exception.InnerException);
+        Assert.Equal(
+            "Failed to generate schema for type - System.Collections.Generic.IAsyncEnumerable`1[Swashbuckle.AspNetCore.SwaggerGen.Test.TestDto]. See inner exception",
+            schemaException.Message);
+        Assert.Same(mappingException, schemaException.InnerException);
     }
 
     [Fact]
@@ -2823,6 +3157,250 @@ public class SwaggerGeneratorTests
     }
 
     [Fact]
+    public void GetSwagger_PrefixesFormPropertiesOfComplexType_WithFromFormName()
+    {
+        var parameters = typeof(FakeController)
+            .GetMethod(nameof(FakeController.ActionHavingNamedFromFormParameters))
+            .GetParameters();
+
+        var childItem = FromFormParameterDescriptor(parameters[1]);
+
+        var subject = Subject(
+            apiDescriptions:
+            [
+                FromFormApiDescription(
+                    nameof(FakeController.ActionHavingNamedFromFormParameters),
+                    FromFormParameter(parameters[0]),
+                    FromFormProperty(childItem, nameof(FakeController.FormItem.Id)),
+                    FromFormProperty(childItem, nameof(FakeController.FormItem.Name)))
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        var mediaType = operation.RequestBody.Content["multipart/form-data"];
+        Assert.Equal(["Id", "ChildItem.Id", "ChildItem.Name"], mediaType.Schema.Properties.Keys);
+        Assert.Equal(["ChildItem.Name"], mediaType.Schema.Required);
+        Assert.Equal(["Id", "ChildItem.Id", "ChildItem.Name"], mediaType.Encoding.Keys);
+    }
+
+    [Theory]
+    [InlineData(false, "Child.Id", "Child.Name")]
+    [InlineData(true, "child.id", "child.name")]
+    public void GetSwagger_PrefixesFormPropertiesOfComplexType_WithFromFormName_WhenNamesDoNotClash(
+        bool describeAllParametersInCamelCase,
+        string expectedIdName,
+        string expectedNameName)
+    {
+        var parameters = typeof(FakeController)
+            .GetMethod(nameof(FakeController.ActionHavingNamedFromFormObject))
+            .GetParameters();
+
+        var child = FromFormParameterDescriptor(parameters[0]);
+
+        var subject = Subject(
+            apiDescriptions:
+            [
+                FromFormApiDescription(
+                    nameof(FakeController.ActionHavingNamedFromFormObject),
+                    FromFormProperty(child, nameof(FakeController.FormItem.Id)),
+                    FromFormProperty(child, nameof(FakeController.FormItem.Name)))
+            ],
+            options: new SwaggerGeneratorOptions
+            {
+                SwaggerDocs = new Dictionary<string, OpenApiInfo>
+                {
+                    ["v1"] = new OpenApiInfo { Version = "V1", Title = "Test API" }
+                },
+                DescribeAllParametersInCamelCase = describeAllParametersInCamelCase
+            }
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        var mediaType = operation.RequestBody.Content["multipart/form-data"];
+        Assert.Equal([expectedIdName, expectedNameName], mediaType.Schema.Properties.Keys);
+        Assert.Equal([expectedNameName], mediaType.Schema.Required);
+        Assert.Equal([expectedIdName, expectedNameName], mediaType.Encoding.Keys);
+    }
+
+    [Fact]
+    public void GetSwagger_PrefixesFormPropertiesOfComplexType_WithBindPrefix()
+    {
+        var parameters = typeof(FakeController)
+            .GetMethod(nameof(FakeController.ActionHavingFromFormObjectWithBindPrefix))
+            .GetParameters();
+
+        var item = FromFormParameterDescriptor(parameters[0]);
+
+        var subject = Subject(
+            apiDescriptions:
+            [
+                FromFormApiDescription(
+                    nameof(FakeController.ActionHavingFromFormObjectWithBindPrefix),
+                    FromFormProperty(item, nameof(FakeController.FormItem.Id)),
+                    FromFormProperty(item, nameof(FakeController.FormItem.Name)))
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        var mediaType = operation.RequestBody.Content["multipart/form-data"];
+        Assert.Equal(["Pre.Id", "Pre.Name"], mediaType.Schema.Properties.Keys);
+        Assert.Equal(["Pre.Id", "Pre.Name"], mediaType.Encoding.Keys);
+    }
+
+    [Fact]
+    public void GetSwagger_PrefixesNestedFormPropertiesOfComplexType_WithFromFormName()
+    {
+        var parameters = typeof(FakeController)
+            .GetMethod(nameof(FakeController.ActionHavingNamedFromFormObjectWithNestedObject))
+            .GetParameters();
+
+        var order = FromFormParameterDescriptor(parameters[0]);
+
+        // ApiExplorer already includes the name of the nested property
+        var subject = Subject(
+            apiDescriptions:
+            [
+                FromFormApiDescription(
+                    nameof(FakeController.ActionHavingNamedFromFormObjectWithNestedObject),
+                    FromFormProperty(order, nameof(FakeController.FormOrder.Id), containerType: typeof(FakeController.FormOrder)),
+                    FromFormProperty(order, nameof(FakeController.FormItem.Id), "Item.Id"),
+                    FromFormProperty(order, nameof(FakeController.FormItem.Name), "Item.Name"))
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        var mediaType = operation.RequestBody.Content["multipart/form-data"];
+        Assert.Equal(["Order.Id", "Order.Item.Id", "Order.Item.Name"], mediaType.Schema.Properties.Keys);
+        Assert.Equal(["Order.Item.Name"], mediaType.Schema.Required);
+        Assert.Equal(["Order.Id", "Order.Item.Id", "Order.Item.Name"], mediaType.Encoding.Keys);
+    }
+
+    [Fact]
+    public void GetSwagger_PrefixesFormFilePropertiesOfComplexType_WithFromFormName()
+    {
+        var parameters = typeof(FakeController)
+            .GetMethod(nameof(FakeController.ActionHavingNamedFromFormObjectWithFormFile))
+            .GetParameters();
+
+        var upload = FromFormParameterDescriptor(parameters[0]);
+
+        var subject = Subject(
+            apiDescriptions:
+            [
+                FromFormApiDescription(
+                    nameof(FakeController.ActionHavingNamedFromFormObjectWithFormFile),
+                    FromFormProperty(upload, nameof(FakeController.FormUpload.Title), containerType: typeof(FakeController.FormUpload)),
+                    FromFormProperty(upload, nameof(FakeController.FormUpload.File), containerType: typeof(FakeController.FormUpload), source: BindingSource.FormFile))
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        var mediaType = operation.RequestBody.Content["multipart/form-data"];
+        Assert.Equal(["Doc.Title", "Doc.File"], mediaType.Schema.Properties.Keys);
+        Assert.Equal(JsonSchemaTypes.String, mediaType.Schema.Properties["Doc.File"].Type);
+        Assert.Equal("binary", mediaType.Schema.Properties["Doc.File"].Format);
+        Assert.Equal(["Doc.Title", "Doc.File"], mediaType.Encoding.Keys);
+    }
+
+    [Theory]
+    [InlineData(nameof(FakeController.ActionHavingFromFormObjectWithoutName))]
+    [InlineData(nameof(FakeController.ActionHavingFromFormObjectWithEmptyName))]
+    public void GetSwagger_DoesNotPrefixFormPropertiesOfComplexType_WithoutFromFormName(string actionName)
+    {
+        // With an empty name, MVC binds the properties without a prefix too
+        var parameters = typeof(FakeController)
+            .GetMethod(actionName)
+            .GetParameters();
+
+        var item = FromFormParameterDescriptor(parameters[0]);
+
+        var subject = Subject(
+            apiDescriptions:
+            [
+                FromFormApiDescription(
+                    actionName,
+                    FromFormProperty(item, nameof(FakeController.FormItem.Id)),
+                    FromFormProperty(item, nameof(FakeController.FormItem.Name)))
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        var mediaType = operation.RequestBody.Content["multipart/form-data"];
+        Assert.Equal(["Id", "Name"], mediaType.Schema.Properties.Keys);
+        Assert.Equal(["Name"], mediaType.Schema.Required);
+    }
+
+    [Fact]
+    public void GetSwagger_DoesNotPrefixFormPropertiesOfComplexType_BoundToControllerPropertyWithFromFormName()
+    {
+        // ApiExplorer already includes the name of a bound controller property in the names of its properties
+        var property = typeof(FakeController).GetProperty(nameof(FakeController.BoundFormItem));
+
+        var boundFormItem = new ControllerBoundPropertyDescriptor
+        {
+            Name = property.Name,
+            ParameterType = property.PropertyType,
+            PropertyInfo = property,
+            BindingInfo = BindingInfo.GetBindingInfo(property.GetCustomAttributes()),
+        };
+
+        var subject = Subject(
+            apiDescriptions:
+            [
+                FromFormApiDescription(
+                    nameof(FakeController.ActionWithNoParameters),
+                    FromFormProperty(boundFormItem, nameof(FakeController.FormItem.Id), "Bound.Id"),
+                    FromFormProperty(boundFormItem, nameof(FakeController.FormItem.Name), "Bound.Name"))
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        var mediaType = operation.RequestBody.Content["multipart/form-data"];
+        Assert.Equal(["Bound.Id", "Bound.Name"], mediaType.Schema.Properties.Keys);
+        Assert.Equal(["Bound.Id", "Bound.Name"], mediaType.Encoding.Keys);
+    }
+
+    [Fact]
+    public void GetSwagger_DoesNotPrefixFormParameter_WithoutModelMetadata()
+    {
+        // Without metadata a property can't be told apart from the parameter itself, so the name is kept
+        var parameters = typeof(FakeController)
+            .GetMethod(nameof(FakeController.ActionHavingNamedFromFormObject))
+            .GetParameters();
+
+        var child = FromFormParameterDescriptor(parameters[0]);
+
+        var subject = Subject(
+            apiDescriptions:
+            [
+                FromFormApiDescription(
+                    nameof(FakeController.ActionHavingNamedFromFormObject),
+                    new ApiParameterDescription { Name = "Child", Source = BindingSource.Form, ParameterDescriptor = child })
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        var mediaType = operation.RequestBody.Content["multipart/form-data"];
+        Assert.Equal(["Child"], mediaType.Schema.Properties.Keys);
+    }
+
+    [Fact]
     public void GetSwagger_Works_As_Expected_When_TypeIsEnum_AndModelMetadataTypeIsString()
     {
         var subject = Subject(
@@ -3262,16 +3840,92 @@ public class SwaggerGeneratorTests
         }
     }
 
+    private static ApiDescription FromFormApiDescription(string actionName, params ApiParameterDescription[] parameterDescriptions)
+    {
+        var apiDescription = ApiDescriptionFactory.Create<FakeController>(
+            _ => actionName,
+            groupName: "v1",
+            httpMethod: "POST",
+            relativePath: "resource");
+
+        foreach (var parameterDescription in parameterDescriptions)
+        {
+            apiDescription.ParameterDescriptions.Add(parameterDescription);
+        }
+
+        return apiDescription;
+    }
+
+    private static ControllerParameterDescriptor FromFormParameterDescriptor(ParameterInfo parameter) => new()
+    {
+        Name = parameter.Name,
+        ParameterType = parameter.ParameterType,
+        ParameterInfo = parameter,
+        BindingInfo = BindingInfo.GetBindingInfo(parameter.GetCustomAttributes()),
+    };
+
+    // These match the descriptions ApiExplorer creates for a [FromForm] action parameter of a simple type,
+    // and for each property of one of a complex type, which has the action parameter as its descriptor.
+    private static ApiParameterDescription FromFormParameter(ParameterInfo parameter)
+    {
+        var descriptor = FromFormParameterDescriptor(parameter);
+
+        return new()
+        {
+            Name = descriptor.BindingInfo.BinderModelName ?? parameter.Name,
+            Source = BindingSource.Form,
+            Type = parameter.ParameterType,
+            ModelMetadata = ModelMetadataFactory.CreateForParameter(parameter),
+            ParameterDescriptor = descriptor,
+        };
+    }
+
+    private static ApiParameterDescription FromFormProperty(
+        ParameterDescriptor descriptor,
+        string propertyName,
+        string name = null,
+        Type containerType = null,
+        BindingSource source = null)
+    {
+        var modelMetadata = ModelMetadataFactory.CreateForProperty(containerType ?? typeof(FakeController.FormItem), propertyName);
+
+        name ??= propertyName;
+
+#if NET12_0_OR_GREATER
+        // From ASP.NET Core 12, ApiExplorer adds the parameter's name itself (dotnet/aspnetcore#68344)
+        if (descriptor is ControllerParameterDescriptor { BindingInfo.BinderModelName: { Length: > 0 } prefix })
+        {
+            name = $"{prefix}.{name}";
+        }
+#endif
+
+        return new()
+        {
+            Name = name,
+            Source = source ?? BindingSource.Form,
+            Type = modelMetadata.ModelType,
+            ModelMetadata = modelMetadata,
+            ParameterDescriptor = descriptor,
+        };
+    }
+
     private static SwaggerGenerator Subject(
         IEnumerable<ApiDescription> apiDescriptions,
         SwaggerGeneratorOptions options = null,
         IEnumerable<AuthenticationScheme> authenticationSchemes = null,
-        List<ISchemaFilter> schemaFilters = null)
+        List<ISchemaFilter> schemaFilters = null,
+        IDictionary<Type, Func<IOpenApiSchema>> customTypeMappings = null)
     {
+        var schemaGeneratorOptions = new SchemaGeneratorOptions
+        {
+            CustomTypeMappings = customTypeMappings ?? new Dictionary<Type, Func<IOpenApiSchema>>(),
+            SchemaFilters = schemaFilters ?? [],
+        };
+
         return new SwaggerGenerator(
             options ?? DefaultOptions,
             new FakeApiDescriptionGroupCollectionProvider(apiDescriptions),
-            new SchemaGenerator(new SchemaGeneratorOptions { SchemaFilters = schemaFilters ?? [] }, new JsonSerializerDataContractResolver(new JsonSerializerOptions())),
+            new SchemaGenerator(schemaGeneratorOptions, new JsonSerializerDataContractResolver(new JsonSerializerOptions())),
             new FakeAuthenticationSchemeProvider(authenticationSchemes ?? [])
         );
     }

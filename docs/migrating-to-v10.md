@@ -55,6 +55,9 @@ changes in Microsoft.OpenApi v2.0.0+. The [v2 migration guide for Microsoft.Open
 detailed overview of the breaking changes and how to migrate your code from Microsoft.OpenApi v1.x to v2.x. The Microsoft.OpenApi
 breaking changes document should be your primary reference when migrating to Swashbuckle.AspNetCore v10+.
 
+> [!IMPORTANT]  
+> Using Microsoft.OpenApi v1.x and Microsoft.OpenApi v2.x in the same application is not supported.
+
 The chances of encountering breaking changes when migrating to Swashbuckle.AspNetCore v10+ depend on how extensively you use the
 Swashbuckle.AspNetCore extensibility points, such as custom filters, to generate the OpenAPI document. If you do not use any custom logic
 and do not depend on any other third-party libraries that depend on Microsoft.OpenApi v1.x, you may not encounter any breaking changes at all.
