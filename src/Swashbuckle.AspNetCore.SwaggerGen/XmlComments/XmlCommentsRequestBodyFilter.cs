@@ -7,7 +7,7 @@ namespace Swashbuckle.AspNetCore.SwaggerGen;
 public class XmlCommentsRequestBodyFilter(IReadOnlyDictionary<string, XPathNavigator> xmlDocMembers, SwaggerGeneratorOptions options) : IRequestBodyFilter
 {
     private readonly IReadOnlyDictionary<string, XPathNavigator> _xmlDocMembers = xmlDocMembers;
-    private readonly SwaggerGeneratorOptions _options = options;
+    private readonly XmlCommentsTextCache _textCache = new(options);
 
     public void Apply(IOpenApiRequestBody requestBody, RequestBodyFilterContext context)
     {
@@ -80,7 +80,7 @@ public class XmlCommentsRequestBodyFilter(IReadOnlyDictionary<string, XPathNavig
         var summaryNode = propertyNode.SelectFirstChild("summary");
         if (summaryNode is not null)
         {
-            summary = XmlCommentsTextHelper.Humanize(summaryNode.InnerXml, _options?.XmlCommentEndOfLine);
+            summary = _textCache.GetText(summaryNode);
         }
 
         var exampleNode = propertyNode.SelectFirstChild("example");
@@ -141,7 +141,7 @@ public class XmlCommentsRequestBodyFilter(IReadOnlyDictionary<string, XPathNavig
             return (null, null);
         }
 
-        var summary = XmlCommentsTextHelper.Humanize(paramNode.InnerXml, _options?.XmlCommentEndOfLine);
+        var summary = _textCache.GetText(paramNode);
         var example = paramNode.GetAttribute("example");
 
         return (summary, example);

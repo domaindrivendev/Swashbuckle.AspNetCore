@@ -7,6 +7,7 @@ public class XmlCommentsSchemaFilter(IReadOnlyDictionary<string, XPathNavigator>
 {
     private readonly IReadOnlyDictionary<string, XPathNavigator> _xmlDocMembers = xmlDocMembers;
     private readonly SwaggerGeneratorOptions _options = options;
+    private readonly XmlCommentsTextCache _textCache = new(options);
 
     public void Apply(IOpenApiSchema schema, SchemaFilterContext context)
     {
@@ -33,7 +34,7 @@ public class XmlCommentsSchemaFilter(IReadOnlyDictionary<string, XPathNavigator>
             // an XmlCommentsSchemaFilter for another XML comments file when comments are
             // included from multiple assemblies.
             // See https://github.com/domaindrivendev/Swashbuckle.AspNetCore/issues/3240.
-            schema.Description = XmlCommentsTextHelper.Humanize(typeSummaryNode.InnerXml, _options?.XmlCommentEndOfLine);
+            schema.Description = _textCache.GetText(typeSummaryNode);
         }
     }
 
@@ -71,7 +72,7 @@ public class XmlCommentsSchemaFilter(IReadOnlyDictionary<string, XPathNavigator>
             var summaryNode = fieldOrPropertyNode.SelectFirstChild("summary");
             if (summaryNode != null)
             {
-                schema.Description = XmlCommentsTextHelper.Humanize(summaryNode.InnerXml, _options?.XmlCommentEndOfLine);
+                schema.Description = _textCache.GetText(summaryNode);
             }
 
             if (schema is OpenApiSchema concrete)

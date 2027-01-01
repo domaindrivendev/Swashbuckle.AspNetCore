@@ -1,4 +1,5 @@
-﻿using System.Collections.Immutable;
+﻿using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
@@ -16,6 +17,8 @@ public class SchemaGenerator(
 {
     private readonly SchemaGeneratorOptions _generatorOptions = generatorOptions;
     private readonly ISerializerDataContractResolver _serializerDataContractResolver = serializerDataContractResolver;
+    private readonly ConcurrentDictionary<Type, DataContract> _dataContracts = new();
+    private readonly ConcurrentDictionary<Type, Type[]> _subTypes = new();
 
     public IOpenApiSchema GenerateSchema(
         Type modelType,
@@ -310,7 +313,18 @@ public class SchemaGenerator(
 
     private DataContract GetDataContractFor(Type modelType)
     {
-        return _serializerDataContractResolver.GetDataContractForType(modelType);
+        return _dataContracts.GetOrAdd(
+            modelType,
+            static (type, resolver) => resolver.GetDataContractForType(type),
+            _serializerDataContractResolver);
+    }
+
+    private Type[] GetSubTypesFor(Type baseType)
+    {
+        return _subTypes.GetOrAdd(
+            baseType,
+            static (type, options) => [.. options.SubTypesSelector(type)],
+            _generatorOptions);
     }
 
     private bool IsBaseTypeWithKnownTypesDefined(DataContract dataContract, out IEnumerable<DataContract> knownTypesDataContracts)
@@ -322,9 +336,9 @@ public class SchemaGenerator(
             return false;
         }
 
-        var subTypes = _generatorOptions.SubTypesSelector(dataContract.UnderlyingType);
+        var subTypes = GetSubTypesFor(dataContract.UnderlyingType);
 
-        if (!subTypes.Any())
+        if (subTypes.Length == 0)
         {
             return false;
         }
@@ -671,7 +685,7 @@ public class SchemaGenerator(
         var baseType = dataContract.UnderlyingType.BaseType;
         while (baseType != null && baseType != typeof(object))
         {
-            if (_generatorOptions.SubTypesSelector(baseType).Contains(dataContract.UnderlyingType))
+            if (GetSubTypesFor(baseType).Contains(dataContract.UnderlyingType))
             {
                 baseTypeDataContract = GetDataContractFor(baseType);
                 return true;

@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Constraints;
 using Microsoft.OpenApi;
+using NSubstitute;
 using Swashbuckle.AspNetCore.SwaggerGen.Test.Fixtures;
 using Swashbuckle.AspNetCore.TestSupport;
 
@@ -1133,6 +1134,36 @@ public class JsonSerializerSchemaGeneratorTests
     }
 
     [Fact]
+    public void GenerateSchema_SelectsSubTypesOncePerType()
+    {
+        var selectedTypes = new List<Type>();
+
+        var subject = Subject(configureGenerator: c =>
+        {
+            c.UseAllOfForInheritance = true;
+            c.UseOneOfForPolymorphism = true;
+            c.SubTypesSelector = (type) =>
+            {
+                selectedTypes.Add(type);
+                return type == typeof(BaseType) ? [typeof(SubType1), typeof(SubType2)] : [];
+            };
+        });
+
+        var first = new SchemaRepository();
+        var second = new SchemaRepository();
+
+        var firstSchema = subject.GenerateSchema(typeof(BaseType), first);
+        var secondSchema = subject.GenerateSchema(typeof(BaseType), second);
+
+        Assert.Equal(2, firstSchema.OneOf.Count(s => s is OpenApiSchemaReference { Reference.Id: nameof(SubType1) or nameof(SubType2) }));
+        Assert.Equal(firstSchema.OneOf.Count, secondSchema.OneOf.Count);
+        Assert.Equal(first.Schemas.Keys, second.Schemas.Keys);
+
+        Assert.Contains(typeof(BaseType), selectedTypes);
+        Assert.Equal(selectedTypes.Distinct(), selectedTypes);
+    }
+
+    [Fact]
     public void GenerateSchema_SecondLevelInheritance_SubTypesSelector()
     {
         var subject = Subject(configureGenerator: c =>
@@ -2197,6 +2228,33 @@ public class JsonSerializerSchemaGeneratorTests
             .First();
         var schema = Subject().GenerateSchema(typeof(string), new SchemaRepository(), parameterInfo: parameterInfo, routeInfo: routeInfo);
         Assert.Equal(JsonSchemaTypes.Integer, schema.Type);
+    }
+
+    [Fact]
+    public void GenerateSchema_ResolvesDataContractOncePerType()
+    {
+        var innerResolver = new JsonSerializerDataContractResolver(new JsonSerializerOptions());
+        var resolver = Substitute.For<ISerializerDataContractResolver>();
+        resolver
+            .GetDataContractForType(Arg.Any<Type>())
+            .Returns((call) => innerResolver.GetDataContractForType(call.Arg<Type>()));
+
+        var subject = new SchemaGenerator(new SchemaGeneratorOptions(), resolver);
+
+        var first = new SchemaRepository();
+        var second = new SchemaRepository();
+
+        subject.GenerateSchema(typeof(ComplexType), first);
+        subject.GenerateSchema(typeof(ComplexType), first);
+        subject.GenerateSchema(typeof(ComplexType), second);
+
+        Assert.Equal(first.Schemas.Keys, second.Schemas.Keys);
+        Assert.Equal(first.Schemas[nameof(ComplexType)].Properties.Keys, second.Schemas[nameof(ComplexType)].Properties.Keys);
+
+        var resolvedTypes = resolver.ReceivedCalls().Select((call) => (Type)call.GetArguments()[0]).ToList();
+
+        Assert.Contains(typeof(ComplexType), resolvedTypes);
+        Assert.Equal(resolvedTypes.Distinct(), resolvedTypes);
     }
 
     private static SchemaGenerator Subject(
