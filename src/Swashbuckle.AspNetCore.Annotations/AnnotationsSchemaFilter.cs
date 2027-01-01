@@ -41,12 +41,24 @@ public class AnnotationsSchemaFilter(IServiceProvider serviceProvider) : ISchema
 
         if (schemaFilterAttribute != null)
         {
-            var filter = (ISchemaFilter)ActivatorUtilities.CreateInstance(
-                _serviceProvider,
-                schemaFilterAttribute.Type,
-                schemaFilterAttribute.Arguments);
+            // This filter outlives any request, so a scope is needed to resolve any scoped services the specified filter depends on
+            var scope = _serviceProvider.CreateAsyncScope();
 
-            filter.Apply(schema, context);
+            try
+            {
+                var filter = (ISchemaFilter)ActivatorUtilities.CreateInstance(
+                    scope.ServiceProvider,
+                    schemaFilterAttribute.Type,
+                    schemaFilterAttribute.Arguments);
+
+                filter.Apply(schema, context);
+            }
+            finally
+            {
+                // Disposing of the scope synchronously throws if it contains any services that only implement IAsyncDisposable.
+                // Task.Run() is used so that waiting can't deadlock if the caller has a synchronization context.
+                Task.Run(async () => await scope.DisposeAsync()).GetAwaiter().GetResult();
+            }
         }
     }
 

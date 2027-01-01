@@ -297,6 +297,115 @@ public class AnnotationsSchemaFilterTests
         Assert.NotEmpty(schema.Extensions);
     }
 
+    [Fact]
+    public void Apply_ResolvesScopedServicesForSpecifiedFilter_IfTypeDecoratedWithFilterAttribute()
+    {
+        using var serviceProvider = new ServiceCollection()
+            .AddScoped<ScopedService>()
+            .BuildServiceProvider(validateScopes: true);
+
+        var schema = new OpenApiSchema();
+        var context = new SchemaFilterContext(
+            type: typeof(TypeWithScopedServiceSchemaFilter),
+            schemaGenerator: null,
+            schemaRepository: null);
+
+        var subject = new AnnotationsSchemaFilter(serviceProvider);
+
+        subject.Apply(schema, context);
+
+        Assert.Equal("Disposed: False", schema.Description);
+    }
+
+    [Fact]
+    public void Apply_DisposesScopedServicesForSpecifiedFilter_AfterFilterIsApplied()
+    {
+        var services = new List<ScopedService>();
+
+        using var serviceProvider = new ServiceCollection()
+            .AddScoped((_) =>
+            {
+                var service = new ScopedService();
+                services.Add(service);
+                return service;
+            })
+            .BuildServiceProvider(validateScopes: true);
+
+        var context = new SchemaFilterContext(
+            type: typeof(TypeWithScopedServiceSchemaFilter),
+            schemaGenerator: null,
+            schemaRepository: null);
+
+        var subject = new AnnotationsSchemaFilter(serviceProvider);
+
+        subject.Apply(new OpenApiSchema(), context);
+        subject.Apply(new OpenApiSchema(), context);
+
+        Assert.Equal(2, services.Count);
+        Assert.All(services, (service) => Assert.True(service.IsDisposed));
+    }
+
+    [Theory]
+    [InlineData(ServiceLifetime.Scoped)]
+    [InlineData(ServiceLifetime.Transient)]
+    public async Task Apply_DisposesAsyncDisposableServicesForSpecifiedFilter_AfterFilterIsApplied(ServiceLifetime lifetime)
+    {
+        AsyncDisposableService service = null;
+
+        IServiceCollection services = new ServiceCollection();
+        services.Add(new ServiceDescriptor(
+            typeof(AsyncDisposableService),
+            (_) => service = new AsyncDisposableService(),
+            lifetime));
+
+        await using var serviceProvider = services.BuildServiceProvider(validateScopes: true);
+
+        var schema = new OpenApiSchema();
+        var context = new SchemaFilterContext(
+            type: typeof(TypeWithAsyncDisposableServiceSchemaFilter),
+            schemaGenerator: null,
+            schemaRepository: null);
+
+        var subject = new AnnotationsSchemaFilter(serviceProvider);
+
+        subject.Apply(schema, context);
+
+        Assert.Equal("Disposed: False", schema.Description);
+        Assert.NotNull(service);
+        Assert.True(service.IsDisposed);
+    }
+
+    [Fact]
+    public async Task Apply_DoesNotDeadlock_IfCalledFromSingleThreadedSynchronizationContext()
+    {
+        await using var serviceProvider = new ServiceCollection()
+            .AddScoped<AsyncDisposableService>()
+            .BuildServiceProvider(validateScopes: true);
+
+        var context = new SchemaFilterContext(
+            type: typeof(TypeWithAsyncDisposableServiceSchemaFilter),
+            schemaGenerator: null,
+            schemaRepository: null);
+
+        var subject = new AnnotationsSchemaFilter(serviceProvider);
+
+        var apply = Task.Run(() =>
+        {
+            SynchronizationContext.SetSynchronizationContext(new BlockedSynchronizationContext());
+
+            try
+            {
+                subject.Apply(new OpenApiSchema(), context);
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(null);
+            }
+        }, TestContext.Current.CancellationToken);
+
+        await apply.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+    }
+
     private static SchemaFilterContext ContextForProperty(string propertyName)
         => ContextForProperty(typeof(TypeWithNullableComposedSchemas), propertyName);
 
@@ -332,6 +441,50 @@ public class AnnotationsSchemaFilterTests
 
         [SwaggerSchema(Nullable = false)]
         public object AllOfProperty { get; set; }
+    }
+
+    [SwaggerSchemaFilter(typeof(ScopedServiceSchemaFilter))]
+    private class TypeWithScopedServiceSchemaFilter;
+
+    private class ScopedServiceSchemaFilter(ScopedService service) : ISchemaFilter
+    {
+        public void Apply(IOpenApiSchema schema, SchemaFilterContext context)
+            => schema.Description = $"Disposed: {service.IsDisposed}";
+    }
+
+    private sealed class ScopedService : IDisposable
+    {
+        public bool IsDisposed { get; private set; }
+
+        public void Dispose() => IsDisposed = true;
+    }
+
+    [SwaggerSchemaFilter(typeof(AsyncDisposableServiceSchemaFilter))]
+    private class TypeWithAsyncDisposableServiceSchemaFilter;
+
+    private class AsyncDisposableServiceSchemaFilter(AsyncDisposableService service) : ISchemaFilter
+    {
+        public void Apply(IOpenApiSchema schema, SchemaFilterContext context)
+            => schema.Description = $"Disposed: {service.IsDisposed}";
+    }
+
+    private sealed class AsyncDisposableService : IAsyncDisposable
+    {
+        public bool IsDisposed { get; private set; }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Task.Yield();
+            IsDisposed = true;
+        }
+    }
+
+    // Simulates a context whose only thread is blocked by the caller, so any work posted to it never runs
+    private sealed class BlockedSynchronizationContext : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback d, object state)
+        {
+        }
     }
 
     private static AnnotationsSchemaFilter Subject()
