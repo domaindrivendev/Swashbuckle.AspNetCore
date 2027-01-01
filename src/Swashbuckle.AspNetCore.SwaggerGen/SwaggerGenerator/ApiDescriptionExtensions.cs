@@ -39,6 +39,32 @@ public static class ApiDescriptionExtensions
         return [];
     }
 
+    /// <summary>
+    /// Returns whether the action or its controller has the specified attribute, without creating an instance of it.
+    /// </summary>
+    internal static bool HasCustomAttribute<TAttribute>(this ApiDescription apiDescription)
+        where TAttribute : Attribute
+    {
+        return apiDescription.TryGetMethodInfo(out MethodInfo methodInfo) &&
+               (methodInfo.IsDefined(typeof(TAttribute), true) || methodInfo.DeclaringType.IsDefined(typeof(TAttribute), true));
+    }
+
+    /// <summary>
+    /// Returns only the attributes of the specified type from the action and then its controller, as creating
+    /// an instance of every attribute to find the ones of interest is expensive.
+    /// </summary>
+    internal static IEnumerable<TAttribute> CustomAttributes<TAttribute>(this ApiDescription apiDescription)
+        where TAttribute : Attribute
+    {
+        if (apiDescription.TryGetMethodInfo(out MethodInfo methodInfo))
+        {
+            return methodInfo.GetCustomAttributes<TAttribute>(true)
+                .Concat(methodInfo.DeclaringType.GetCustomAttributes<TAttribute>(true));
+        }
+
+        return [];
+    }
+
     internal static string RelativePathSansParameterConstraints(this ApiDescription apiDescription)
     {
         var routeTemplate = TemplateParser.Parse(apiDescription.RelativePath);
