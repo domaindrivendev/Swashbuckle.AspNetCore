@@ -1,4 +1,5 @@
-﻿using System.Collections.Immutable;
+﻿using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
@@ -16,6 +17,9 @@ public class SchemaGenerator(
 {
     private readonly SchemaGeneratorOptions _generatorOptions = generatorOptions;
     private readonly ISerializerDataContractResolver _serializerDataContractResolver = serializerDataContractResolver;
+
+    // The same types are typically used many times in a document, and resolving a contract requires a lot of reflection
+    private readonly ConcurrentDictionary<Type, DataContract> _dataContracts = new();
 
     public IOpenApiSchema GenerateSchema(
         Type modelType,
@@ -310,7 +314,10 @@ public class SchemaGenerator(
 
     private DataContract GetDataContractFor(Type modelType)
     {
-        return _serializerDataContractResolver.GetDataContractForType(modelType);
+        return _dataContracts.GetOrAdd(
+            modelType,
+            static (type, resolver) => resolver.GetDataContractForType(type),
+            _serializerDataContractResolver);
     }
 
     private bool IsBaseTypeWithKnownTypesDefined(DataContract dataContract, out IEnumerable<DataContract> knownTypesDataContracts)
