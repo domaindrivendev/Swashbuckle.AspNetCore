@@ -139,7 +139,6 @@ public class SwaggerGenerator(
             throw new UnknownSwaggerDocument(documentName, _options.SwaggerDocs.Select((p) => p.Key));
         }
 
-        // Materialize the descriptions so they are not filtered again each time a document filter enumerates them
         var applicableApiDescriptions = _apiDescriptionsProvider.ApiDescriptionGroups.Items
             .SelectMany((p) => p.Items)
             .Where((p) =>
