@@ -1,1 +1,3 @@
-﻿
+﻿static Microsoft.Extensions.DependencyInjection.SwaggerGenOptionsExtensions.UseOneOfForEnums(this Swashbuckle.AspNetCore.SwaggerGen.SwaggerGenOptions swaggerGenOptions) -> void
+Swashbuckle.AspNetCore.SwaggerGen.SchemaGeneratorOptions.UseOneOfForEnums.get -> bool
+Swashbuckle.AspNetCore.SwaggerGen.SchemaGeneratorOptions.UseOneOfForEnums.set -> void

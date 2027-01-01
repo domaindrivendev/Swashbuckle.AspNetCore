@@ -231,6 +231,19 @@ public static class SwaggerGenOptionsExtensions
     }
 
     /// <summary>
+    /// Enables annotated enum schema generation. If enabled, enum schemas will contain the oneOf
+    /// construct with a single-value enum for each member, titled with the member name and described by
+    /// its DescriptionAttribute or, when XML comments are included, its XML summary. This follows
+    /// the annotated enumerations pattern in OpenAPI 3.1, so it should only be used when generating
+    /// OpenAPI 3.1 (or later) documents.
+    /// </summary>
+    /// <param name="swaggerGenOptions"></param>
+    public static void UseOneOfForEnums(this SwaggerGenOptions swaggerGenOptions)
+    {
+        swaggerGenOptions.SchemaGeneratorOptions.UseOneOfForEnums = true;
+    }
+
+    /// <summary>
     /// To support polymorphism and inheritance behavior, Swashbuckle needs to detect the "known" subtypes for a given base type.
     /// That is, the subtypes exposed by your API. By default, this will be any subtypes in the same assembly as the base type.
     /// To override this, you can provide a custom selector function. This setting is only applicable when used in conjunction with
