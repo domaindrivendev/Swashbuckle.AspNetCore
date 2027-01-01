@@ -142,7 +142,7 @@ To run **all** benchmarks, use the script in each tree:
 the project directly with a filter:
 
 ```powershell
-dotnet run --project perf/Swashbuckle.AspNetCore.Benchmarks --configuration Release --framework net10.0 -- --filter "*SchemaGeneratorBenchmark*"
+dotnet run --project perf/Swashbuckle.AspNetCore.Benchmarks --configuration Release --framework net11.0 -- --runtimes net11.0 --filter "*SchemaGeneratorBenchmark*"
 ```
 
 Useful BenchmarkDotNet arguments (see the
