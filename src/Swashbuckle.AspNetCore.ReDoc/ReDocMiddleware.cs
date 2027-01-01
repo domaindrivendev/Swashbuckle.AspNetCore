@@ -20,6 +20,8 @@ internal sealed partial class ReDocMiddleware
     private readonly ReDocOptions _options;
     private readonly JsonSerializerOptions _jsonSerializerOptions;
     private readonly EmbeddedResourceProvider _resourceProvider;
+    private readonly Regex _routePrefixPattern;
+    private readonly Regex _indexFilePattern;
 
     public ReDocMiddleware(RequestDelegate next, ReDocOptions options)
     {
@@ -34,6 +36,13 @@ internal sealed partial class ReDocMiddleware
             "Swashbuckle.AspNetCore.ReDoc.node_modules.redoc.bundles",
             pathPrefix,
             _options.CacheLifetime);
+
+        var routePrefix = Regex.Escape(_options.RoutePrefix);
+
+        _routePrefixPattern = CreatePathPattern($"^/?{routePrefix}/?$");
+        _indexFilePattern = CreatePathPattern($@"^/{routePrefix}/?(index\.(html|css|js))$");
+
+        static Regex CreatePathPattern(string pattern) => new(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
     public async Task Invoke(HttpContext httpContext)
@@ -43,7 +52,7 @@ internal sealed partial class ReDocMiddleware
             var path = httpContext.Request.Path.Value;
 
             // If the RoutePrefix is requested (with or without trailing slash), redirect to index URL
-            if (Regex.IsMatch(path, $"^/?{Regex.Escape(_options.RoutePrefix)}/?$", RegexOptions.IgnoreCase))
+            if (_routePrefixPattern.IsMatch(path))
             {
                 // Use relative redirect to support proxy environments
                 var relativeIndexUrl =
@@ -55,7 +64,7 @@ internal sealed partial class ReDocMiddleware
                 return;
             }
 
-            var match = Regex.Match(path, $@"^/{Regex.Escape(_options.RoutePrefix)}/?(index\.(html|css|js))$", RegexOptions.IgnoreCase);
+            var match = _indexFilePattern.Match(path);
 
             if (match.Success)
             {

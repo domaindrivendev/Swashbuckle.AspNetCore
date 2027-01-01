@@ -20,6 +20,9 @@ internal sealed partial class SwaggerUIMiddleware
     private readonly SwaggerUIOptions _options;
     private readonly JsonSerializerOptions _jsonSerializerOptions;
     private readonly EmbeddedResourceProvider _resourceProvider;
+    private readonly Regex _routePrefixPattern;
+    private readonly Regex _indexFilePattern;
+    private readonly Regex _documentUrlsPattern;
 
     public SwaggerUIMiddleware(RequestDelegate next, SwaggerUIOptions options)
     {
@@ -34,6 +37,18 @@ internal sealed partial class SwaggerUIMiddleware
             "Swashbuckle.AspNetCore.SwaggerUI.node_modules.swagger_ui_dist",
             pathPrefix,
             _options.CacheLifetime);
+
+        var routePrefix = Regex.Escape(_options.RoutePrefix);
+
+        _routePrefixPattern = CreatePathPattern($"^/?{routePrefix}/?$");
+        _indexFilePattern = CreatePathPattern($@"^/?{routePrefix}/?(index\.(html|js))$");
+
+        if (_options.ExposeSwaggerDocumentUrlsRoute)
+        {
+            _documentUrlsPattern = CreatePathPattern($"^/?{routePrefix}/{Regex.Escape(_options.SwaggerDocumentUrlsPath)}/?$");
+        }
+
+        static Regex CreatePathPattern(string pattern) => new(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
     public async Task Invoke(HttpContext httpContext)
@@ -43,7 +58,7 @@ internal sealed partial class SwaggerUIMiddleware
             var path = httpContext.Request.Path.Value;
 
             // If the RoutePrefix is requested (with or without trailing slash), redirect to index URL
-            if (Regex.IsMatch(path, $"^/?{Regex.Escape(_options.RoutePrefix)}/?$", RegexOptions.IgnoreCase))
+            if (_routePrefixPattern.IsMatch(path))
             {
                 // Use relative redirect to support proxy environments
                 var relativeIndexUrl =
@@ -55,7 +70,7 @@ internal sealed partial class SwaggerUIMiddleware
                 return;
             }
 
-            var match = Regex.Match(path, $@"^/?{Regex.Escape(_options.RoutePrefix)}/?(index\.(html|js))$", RegexOptions.IgnoreCase);
+            var match = _indexFilePattern.Match(path);
 
             if (match.Success)
             {
@@ -63,14 +78,10 @@ internal sealed partial class SwaggerUIMiddleware
                 return;
             }
 
-            if (_options.ExposeSwaggerDocumentUrlsRoute)
+            if (_documentUrlsPattern?.IsMatch(path) is true)
             {
-                var pattern = $"^/?{Regex.Escape(_options.RoutePrefix)}/{Regex.Escape(_options.SwaggerDocumentUrlsPath)}/?$";
-                if (Regex.IsMatch(path, pattern, RegexOptions.IgnoreCase))
-                {
-                    await RespondWithDocumentUrls(httpContext);
-                    return;
-                }
+                await RespondWithDocumentUrls(httpContext);
+                return;
             }
 
             if (await _resourceProvider.TryRespondWithFileAsync(httpContext))
