@@ -125,15 +125,7 @@ public class JsonSerializerDataContractResolver : ISerializerDataContractResolve
         // Prefer the nullable contract so that converters registered for Nullable<T> are honored,
         // but fall back to the enum itself when the serializer has no metadata for the nullable
         // type (for example a source-generated context that only registers the enum).
-        try
-        {
-            _serializerOptions.GetTypeInfo(type);
-            return type;
-        }
-        catch (NotSupportedException)
-        {
-            return effectiveType;
-        }
+        return _serializerOptions.TryGetTypeInfo(type, out _) ? type : effectiveType;
     }
 
     private string JsonConverterFunc(object value, Type type)
@@ -152,10 +144,14 @@ public class JsonSerializerDataContractResolver : ISerializerDataContractResolve
         System.Text.Json.Serialization.Metadata.JsonTypeInfo typeInfo;
         try
         {
-            typeInfo = GetMetadataOptions().GetTypeInfo(type);
+            if (!GetMetadataOptions().TryGetTypeInfo(type, out typeInfo))
+            {
+                return false;
+            }
         }
         catch
         {
+            // The type has an invalid contract or cannot be serialized at all
             return false;
         }
 
