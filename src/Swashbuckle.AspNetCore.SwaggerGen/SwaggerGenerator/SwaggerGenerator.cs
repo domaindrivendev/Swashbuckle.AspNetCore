@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
@@ -144,7 +143,8 @@ public class SwaggerGenerator(
             .Where((p) =>
                 !(_options.IgnoreObsoleteActions && p.HasCustomAttribute<ObsoleteAttribute>()) &&
                 !p.HasCustomAttribute<SwaggerIgnoreAttribute>() &&
-                _options.DocInclusionPredicate(documentName, p));
+                _options.DocInclusionPredicate(documentName, p))
+            .ToList();
 
         var schemaRepository = new SchemaRepository(documentName);
 
@@ -1100,9 +1100,7 @@ public class SwaggerGenerator(
 
         if (string.IsNullOrEmpty(description))
         {
-            description = ResponseDescriptionMap
-                .FirstOrDefault((entry) => Regex.IsMatch(statusCode, entry.Key))
-                .Value;
+            description = GetResponseDescription(statusCode);
         }
 
         // Collect the schemas contributed by each response type, grouped by content type and
@@ -1217,87 +1215,101 @@ public class SwaggerGenerator(
         [BindingSource.Path] = ParameterLocation.Path,
     };
 
-    private static readonly IReadOnlyCollection<KeyValuePair<string, string>> ResponseDescriptionMap =
-    [
+    private static string GetResponseDescription(string statusCode)
+    {
+        if (ResponseDescriptions.TryGetValue(statusCode, out var description))
+        {
+            return description;
+        }
+
+        // Describe any other status code by its class
+        return statusCode switch
+        {
+            ['1', _, _, ..] => "Information",
+            ['2', _, _, ..] => "Success",
+            ['3', _, _, ..] => "Redirect",
+            ['4', _, _, ..] => "Client Error",
+            ['5', _, _, ..] => "Server Error",
+            _ => null,
+        };
+    }
+
+    private static readonly Dictionary<string, string> ResponseDescriptions = new()
+    {
         // Informational responses
-        new("100", "Continue"),
-        new("101", "Switching Protocols"),
-        new("102", "Processing"),
-        new("103", "Early Hints"),
-        new("1\\d{2}", "Information"),
+        ["100"] = "Continue",
+        ["101"] = "Switching Protocols",
+        ["102"] = "Processing",
+        ["103"] = "Early Hints",
 
         // Successful responses
-        new("200", "OK"),
-        new("201", "Created"),
-        new("202", "Accepted"),
-        new("203", "Non-Authoritative Information"),
-        new("204", "No Content"),
-        new("205", "Reset Content"),
-        new("206", "Partial Content"),
-        new("207", "Multi-Status"),
-        new("208", "Already Reported"),
-        new("226", "IM Used"),
-        new("2\\d{2}", "Success"),
+        ["200"] = "OK",
+        ["201"] = "Created",
+        ["202"] = "Accepted",
+        ["203"] = "Non-Authoritative Information",
+        ["204"] = "No Content",
+        ["205"] = "Reset Content",
+        ["206"] = "Partial Content",
+        ["207"] = "Multi-Status",
+        ["208"] = "Already Reported",
+        ["226"] = "IM Used",
 
         // Redirection messages
-        new("300", "Multiple Choices"),
-        new("301", "Moved Permanently"),
-        new("302", "Found"),
-        new("303", "See Other"),
-        new("304", "Not Modified"),
-        new("305", "Use Proxy"),
-        new("307", "Temporary Redirect"),
-        new("308", "Permanent Redirect"),
-        new("3\\d{2}", "Redirect"),
+        ["300"] = "Multiple Choices",
+        ["301"] = "Moved Permanently",
+        ["302"] = "Found",
+        ["303"] = "See Other",
+        ["304"] = "Not Modified",
+        ["305"] = "Use Proxy",
+        ["307"] = "Temporary Redirect",
+        ["308"] = "Permanent Redirect",
 
         // Client error responses
-        new("400", "Bad Request"),
-        new("401", "Unauthorized"),
-        new("402", "Payment Required"),
-        new("403", "Forbidden"),
-        new("404", "Not Found"),
-        new("405", "Method Not Allowed"),
-        new("406", "Not Acceptable"),
-        new("407", "Proxy Authentication Required"),
-        new("408", "Request Timeout"),
-        new("409", "Conflict"),
-        new("410", "Gone"),
-        new("411", "Length Required"),
-        new("412", "Precondition Failed"),
-        new("413", "Content Too Large"),
-        new("414", "URI Too Long"),
-        new("415", "Unsupported Media Type"),
-        new("416", "Range Not Satisfiable"),
-        new("417", "Expectation Failed"),
-        new("418", "I'm a teapot"),
-        new("421", "Misdirected Request"),
-        new("422", "Unprocessable Content"),
-        new("423", "Locked"),
-        new("424", "Failed Dependency"),
-        new("425", "Too Early"),
-        new("426", "Upgrade Required"),
-        new("428", "Precondition Required"),
-        new("429", "Too Many Requests"),
-        new("431", "Request Header Fields Too Large"),
-        new("451", "Unavailable For Legal Reasons"),
-        new("4\\d{2}", "Client Error"),
+        ["400"] = "Bad Request",
+        ["401"] = "Unauthorized",
+        ["402"] = "Payment Required",
+        ["403"] = "Forbidden",
+        ["404"] = "Not Found",
+        ["405"] = "Method Not Allowed",
+        ["406"] = "Not Acceptable",
+        ["407"] = "Proxy Authentication Required",
+        ["408"] = "Request Timeout",
+        ["409"] = "Conflict",
+        ["410"] = "Gone",
+        ["411"] = "Length Required",
+        ["412"] = "Precondition Failed",
+        ["413"] = "Content Too Large",
+        ["414"] = "URI Too Long",
+        ["415"] = "Unsupported Media Type",
+        ["416"] = "Range Not Satisfiable",
+        ["417"] = "Expectation Failed",
+        ["418"] = "I'm a teapot",
+        ["421"] = "Misdirected Request",
+        ["422"] = "Unprocessable Content",
+        ["423"] = "Locked",
+        ["424"] = "Failed Dependency",
+        ["425"] = "Too Early",
+        ["426"] = "Upgrade Required",
+        ["428"] = "Precondition Required",
+        ["429"] = "Too Many Requests",
+        ["431"] = "Request Header Fields Too Large",
+        ["451"] = "Unavailable For Legal Reasons",
 
         // Server error responses
-        new("500", "Internal Server Error"),
-        new("501", "Not Implemented"),
-        new("502", "Bad Gateway"),
-        new("503", "Service Unavailable"),
-        new("504", "Gateway Timeout"),
-        new("505", "HTTP Version Not Supported"),
-        new("506", "Variant Also Negotiates"),
-        new("507", "Insufficient Storage"),
-        new("508", "Loop Detected"),
-        new("510", "Not Extended"),
-        new("511", "Network Authentication Required"),
-        new("5\\d{2}", "Server Error"),
+        ["500"] = "Internal Server Error",
+        ["501"] = "Not Implemented",
+        ["502"] = "Bad Gateway",
+        ["503"] = "Service Unavailable",
+        ["504"] = "Gateway Timeout",
+        ["505"] = "HTTP Version Not Supported",
+        ["506"] = "Variant Also Negotiates",
+        ["507"] = "Insufficient Storage",
+        ["508"] = "Loop Detected",
+        ["510"] = "Not Extended",
+        ["511"] = "Network Authentication Required",
 
-        new("default", "Error")
-    ];
+        ["default"] = "Error",
+    };
 
     private static string GenerateSummary(ApiDescription apiDescription) =>
         apiDescription.ActionDescriptor?.EndpointMetadata

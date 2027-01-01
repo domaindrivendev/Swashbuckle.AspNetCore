@@ -7,7 +7,7 @@ namespace Swashbuckle.AspNetCore.SwaggerGen;
 public class XmlCommentsOperationFilter(IReadOnlyDictionary<string, XPathNavigator> xmlDocMembers, SwaggerGeneratorOptions options) : IOperationFilter
 {
     private readonly IReadOnlyDictionary<string, XPathNavigator> _xmlDocMembers = xmlDocMembers;
-    private readonly SwaggerGeneratorOptions _options = options;
+    private readonly XmlCommentsTextCache _textCache = new(options);
 
     public void Apply(OpenApiOperation operation, OperationFilterContext context)
     {
@@ -51,13 +51,13 @@ public class XmlCommentsOperationFilter(IReadOnlyDictionary<string, XPathNavigat
         var summaryNode = methodNode.SelectFirstChild("summary");
         if (summaryNode != null)
         {
-            operation.Summary = XmlCommentsTextHelper.Humanize(summaryNode.InnerXml, _options?.XmlCommentEndOfLine);
+            operation.Summary = _textCache.GetText(summaryNode);
         }
 
         var remarksNode = methodNode.SelectFirstChild("remarks");
         if (remarksNode != null)
         {
-            operation.Description = XmlCommentsTextHelper.Humanize(remarksNode.InnerXml, _options?.XmlCommentEndOfLine);
+            operation.Description = _textCache.GetText(remarksNode);
         }
 
         var responseNodes = methodNode.SelectChildren("response");
@@ -80,7 +80,7 @@ public class XmlCommentsOperationFilter(IReadOnlyDictionary<string, XPathNavigat
                 operation.Responses[code] = response;
             }
 
-            response.Description = XmlCommentsTextHelper.Humanize(responseNodes.Current.InnerXml, _options?.XmlCommentEndOfLine);
+            response.Description = _textCache.GetText(responseNodes.Current);
         }
     }
 }

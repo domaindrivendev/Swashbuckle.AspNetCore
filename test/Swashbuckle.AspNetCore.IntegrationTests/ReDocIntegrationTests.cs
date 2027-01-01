@@ -1,4 +1,5 @@
-﻿using System.IO.Compression;
+﻿using System.Globalization;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -367,6 +368,34 @@ public class ReDocIntegrationTests(ITestOutputHelper outputHelper)
         Assert.Equal(TimeSpan.Zero, response.Headers.CacheControl.MaxAge);
 
         Assert.Equal(response.Content.Headers.ContentLength, actual.Length);
+    }
+
+    [Fact]
+    public async Task ReDocMiddleware_Matches_Paths_Independently_Of_The_Current_Culture()
+    {
+        // Arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var originalCulture = CultureInfo.CurrentCulture;
+
+        try
+        {
+            // "I" is not the upper case form of "i" in Turkish
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR");
+
+            using var server = TestSite.CreateServer((app) => app.UseReDoc());
+            using var client = server.CreateClient();
+
+            // Act
+            using var response = await client.GetAsync("/api-docs/INDEX.HTML", cancellationToken);
+
+            // Assert
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
     }
 
     [Fact]

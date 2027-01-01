@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Constraints;
 using Microsoft.OpenApi;
+using NSubstitute;
 using Swashbuckle.AspNetCore.Swagger;
 using Swashbuckle.AspNetCore.SwaggerGen.Test.Fixtures;
 using Swashbuckle.AspNetCore.TestSupport;
@@ -1504,6 +1505,42 @@ public class SwaggerGeneratorTests
         Assert.Empty(responseDefault.Content.Keys);
     }
 
+    [Theory]
+    [InlineData(100, "Continue")]
+    [InlineData(199, "Information")]
+    [InlineData(200, "OK")]
+    [InlineData(299, "Success")]
+    [InlineData(308, "Permanent Redirect")]
+    [InlineData(399, "Redirect")]
+    [InlineData(404, "Not Found")]
+    [InlineData(499, "Client Error")]
+    [InlineData(500, "Internal Server Error")]
+    [InlineData(599, "Server Error")]
+    [InlineData(4001, "Client Error")]
+    [InlineData(600, null)]
+    [InlineData(0, null)]
+    public void GetSwagger_SetsResponseDescription_ForStatusCode(int statusCode, string expected)
+    {
+        var subject = Subject(
+            apiDescriptions:
+            [
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionWithNoParameters),
+                    groupName: "v1",
+                    httpMethod: "POST",
+                    relativePath: "resource",
+                    supportedResponseTypes: [new ApiResponseType { StatusCode = statusCode }])
+            ]
+        );
+
+        var document = subject.GetSwagger("v1");
+
+        var operation = document.Paths["/resource"].Operations[HttpMethod.Post];
+        var response = Assert.Single(operation.Responses);
+        Assert.Equal(statusCode.ToString(), response.Key);
+        Assert.Equal(expected, response.Value.Description);
+    }
+
     [Fact]
     public void GetSwagger_MergesMultipleResponseTypesForSameStatusCode_IntoAnyOf()
     {
@@ -1957,6 +1994,47 @@ public class SwaggerGeneratorTests
             "Swashbuckle.AspNetCore.SwaggerGen.Test.FakeController.ActionWithIntFromQueryParameter (Swashbuckle.AspNetCore.SwaggerGen.Test). " +
             "Actions require a unique method/path combination for Swagger/OpenAPI 2.0 and 3.0. Use ConflictingActionsResolver as a workaround or provide your own implementation of PathGroupSelector.",
             exception.Message);
+    }
+
+    [Fact]
+    public void GetSwagger_EvaluatesDocInclusionPredicateOncePerApiDescription()
+    {
+        var evaluated = new List<string>();
+        var enumerated = new List<string>();
+
+        var documentFilter = Substitute.For<IDocumentFilter>();
+        documentFilter
+            .When((filter) => filter.Apply(Arg.Any<OpenApiDocument>(), Arg.Any<DocumentFilterContext>()))
+            .Do((call) => enumerated.AddRange(call.Arg<DocumentFilterContext>().ApiDescriptions.Select((p) => p.RelativePath)));
+
+        var subject = Subject(
+            apiDescriptions:
+            [
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionWithNoParameters), groupName: "v1", httpMethod: "GET", relativePath: "resource1"),
+
+                ApiDescriptionFactory.Create<FakeController>(
+                    c => nameof(c.ActionWithNoParameters), groupName: "v1", httpMethod: "GET", relativePath: "resource2"),
+            ],
+            options: new SwaggerGeneratorOptions
+            {
+                SwaggerDocs = new Dictionary<string, OpenApiInfo>
+                {
+                    ["v1"] = new OpenApiInfo { Version = "V1", Title = "Test API" }
+                },
+                DocInclusionPredicate = (_, apiDescription) =>
+                {
+                    evaluated.Add(apiDescription.RelativePath);
+                    return true;
+                },
+                DocumentFilters = [documentFilter, documentFilter],
+            }
+        );
+
+        subject.GetSwagger("v1");
+
+        Assert.Equal(["resource1", "resource2"], evaluated);
+        Assert.Equal(["resource1", "resource2", "resource1", "resource2"], enumerated);
     }
 
     [Fact]

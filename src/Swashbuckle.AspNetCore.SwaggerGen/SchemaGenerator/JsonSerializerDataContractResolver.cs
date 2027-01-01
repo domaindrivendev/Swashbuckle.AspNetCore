@@ -127,8 +127,7 @@ public class JsonSerializerDataContractResolver : ISerializerDataContractResolve
         // type (for example a source-generated context that only registers the enum).
         try
         {
-            _serializerOptions.GetTypeInfo(type);
-            return type;
+            return _serializerOptions.TryGetTypeInfo(type, out _) ? type : effectiveType;
         }
         catch (NotSupportedException)
         {
@@ -152,10 +151,14 @@ public class JsonSerializerDataContractResolver : ISerializerDataContractResolve
         System.Text.Json.Serialization.Metadata.JsonTypeInfo typeInfo;
         try
         {
-            typeInfo = GetMetadataOptions().GetTypeInfo(type);
+            if (!GetMetadataOptions().TryGetTypeInfo(type, out typeInfo))
+            {
+                return false;
+            }
         }
         catch
         {
+            // The type has an invalid contract or cannot be serialized at all
             return false;
         }
 
