@@ -375,6 +375,37 @@ public class AnnotationsSchemaFilterTests
         Assert.True(service.IsDisposed);
     }
 
+    [Fact]
+    public async Task Apply_DoesNotDeadlock_IfCalledFromSingleThreadedSynchronizationContext()
+    {
+        await using var serviceProvider = new ServiceCollection()
+            .AddScoped<AsyncDisposableService>()
+            .BuildServiceProvider(validateScopes: true);
+
+        var context = new SchemaFilterContext(
+            type: typeof(TypeWithAsyncDisposableServiceSchemaFilter),
+            schemaGenerator: null,
+            schemaRepository: null);
+
+        var subject = new AnnotationsSchemaFilter(serviceProvider);
+
+        var apply = Task.Run(() =>
+        {
+            SynchronizationContext.SetSynchronizationContext(new BlockedSynchronizationContext());
+
+            try
+            {
+                subject.Apply(new OpenApiSchema(), context);
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(null);
+            }
+        }, TestContext.Current.CancellationToken);
+
+        await apply.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+    }
+
     private static SchemaFilterContext ContextForProperty(string propertyName)
         => ContextForProperty(typeof(TypeWithNullableComposedSchemas), propertyName);
 
@@ -445,6 +476,14 @@ public class AnnotationsSchemaFilterTests
         {
             await Task.Yield();
             IsDisposed = true;
+        }
+    }
+
+    // Simulates a context whose only thread is blocked by the caller, so any work posted to it never runs
+    private sealed class BlockedSynchronizationContext : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback d, object state)
+        {
         }
     }
 

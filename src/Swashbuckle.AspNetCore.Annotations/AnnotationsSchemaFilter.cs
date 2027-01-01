@@ -55,8 +55,9 @@ public class AnnotationsSchemaFilter(IServiceProvider serviceProvider) : ISchema
             }
             finally
             {
-                // Disposing of the scope synchronously throws if it contains any services that only implement IAsyncDisposable
-                scope.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                // Disposing of the scope synchronously throws if it contains any services that only implement IAsyncDisposable.
+                // Task.Run() is used so that waiting can't deadlock if the caller has a synchronization context.
+                Task.Run(async () => await scope.DisposeAsync()).GetAwaiter().GetResult();
             }
         }
     }
