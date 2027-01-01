@@ -1,6 +1,7 @@
 name: 💡 Feature request
 description: Suggest a feature request or improvement
 title: '[Feature request]: '
+type: feature
 labels: ['feature suggestion']
 body:
 - type: markdown

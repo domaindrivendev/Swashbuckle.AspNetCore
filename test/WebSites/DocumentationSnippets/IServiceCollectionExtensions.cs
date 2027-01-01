@@ -271,5 +271,13 @@ public static class IServiceCollectionExtensions
             options.SelectDiscriminatorDefaultMappingUsing((baseType) => baseType.IsAbstract ? null : baseType);
         });
         // end-snippet
+
+        // begin-snippet: Annotations-ConfigureNamedResponseExamples
+        services.AddSwaggerGen(options =>
+        {
+            options.EnableAnnotations();
+            options.OperationFilter<ProductExamplesOperationFilter>();
+        });
+        // end-snippet
     }
 }

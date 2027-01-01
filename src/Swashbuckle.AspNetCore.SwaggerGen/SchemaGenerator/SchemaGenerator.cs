@@ -34,7 +34,7 @@ public class SchemaGenerator(
         }
         else
         {
-            return GenerateSchemaForType(modelType, schemaRepository);
+            return GenerateSchemaForType(modelType, schemaRepository, routeInfo);
         }
     }
 
@@ -258,13 +258,18 @@ public class SchemaGenerator(
         => new() { AnyOf = [reference] };
 #endif
 
-    private IOpenApiSchema GenerateSchemaForType(Type modelType, SchemaRepository schemaRepository)
+    private IOpenApiSchema GenerateSchemaForType(Type modelType, SchemaRepository schemaRepository, ApiParameterRouteInfo routeInfo = null)
     {
         var dataContract = GetDataContractFor(modelType);
 
         var schema = _generatorOptions.UseOneOfForPolymorphism && IsBaseTypeWithKnownTypesDefined(dataContract, out var knownTypesDataContracts)
             ? GeneratePolymorphicSchema(dataContract, schemaRepository, knownTypesDataContracts)
             : GenerateConcreteSchema(dataContract, schemaRepository);
+
+        if (routeInfo?.Constraints is not null)
+        {
+            schema.ApplyRouteConstraints(routeInfo);
+        }
 
         ApplyFilters(schema, modelType, schemaRepository);
 
