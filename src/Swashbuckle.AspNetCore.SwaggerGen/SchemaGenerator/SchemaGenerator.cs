@@ -17,8 +17,6 @@ public class SchemaGenerator(
 {
     private readonly SchemaGeneratorOptions _generatorOptions = generatorOptions;
     private readonly ISerializerDataContractResolver _serializerDataContractResolver = serializerDataContractResolver;
-
-    // The same types are typically used many times in a document, and resolving a contract requires a lot of reflection
     private readonly ConcurrentDictionary<Type, DataContract> _dataContracts = new();
 
     public IOpenApiSchema GenerateSchema(
