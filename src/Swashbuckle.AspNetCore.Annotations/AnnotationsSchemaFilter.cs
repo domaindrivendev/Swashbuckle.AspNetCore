@@ -42,14 +42,22 @@ public class AnnotationsSchemaFilter(IServiceProvider serviceProvider) : ISchema
         if (schemaFilterAttribute != null)
         {
             // This filter outlives any request, so a scope is needed to resolve any scoped services the specified filter depends on
-            using var scope = _serviceProvider.CreateScope();
+            var scope = _serviceProvider.CreateAsyncScope();
 
-            var filter = (ISchemaFilter)ActivatorUtilities.CreateInstance(
-                scope.ServiceProvider,
-                schemaFilterAttribute.Type,
-                schemaFilterAttribute.Arguments);
+            try
+            {
+                var filter = (ISchemaFilter)ActivatorUtilities.CreateInstance(
+                    scope.ServiceProvider,
+                    schemaFilterAttribute.Type,
+                    schemaFilterAttribute.Arguments);
 
-            filter.Apply(schema, context);
+                filter.Apply(schema, context);
+            }
+            finally
+            {
+                // Disposing of the scope synchronously throws if it contains any services that only implement IAsyncDisposable
+                scope.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
         }
     }
 

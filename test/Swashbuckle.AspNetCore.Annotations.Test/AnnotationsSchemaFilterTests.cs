@@ -345,6 +345,36 @@ public class AnnotationsSchemaFilterTests
         Assert.All(services, (service) => Assert.True(service.IsDisposed));
     }
 
+    [Theory]
+    [InlineData(ServiceLifetime.Scoped)]
+    [InlineData(ServiceLifetime.Transient)]
+    public async Task Apply_DisposesAsyncDisposableServicesForSpecifiedFilter_AfterFilterIsApplied(ServiceLifetime lifetime)
+    {
+        AsyncDisposableService service = null;
+
+        IServiceCollection services = new ServiceCollection();
+        services.Add(new ServiceDescriptor(
+            typeof(AsyncDisposableService),
+            (_) => service = new AsyncDisposableService(),
+            lifetime));
+
+        await using var serviceProvider = services.BuildServiceProvider(validateScopes: true);
+
+        var schema = new OpenApiSchema();
+        var context = new SchemaFilterContext(
+            type: typeof(TypeWithAsyncDisposableServiceSchemaFilter),
+            schemaGenerator: null,
+            schemaRepository: null);
+
+        var subject = new AnnotationsSchemaFilter(serviceProvider);
+
+        subject.Apply(schema, context);
+
+        Assert.Equal("Disposed: False", schema.Description);
+        Assert.NotNull(service);
+        Assert.True(service.IsDisposed);
+    }
+
     private static SchemaFilterContext ContextForProperty(string propertyName)
         => ContextForProperty(typeof(TypeWithNullableComposedSchemas), propertyName);
 
@@ -396,6 +426,26 @@ public class AnnotationsSchemaFilterTests
         public bool IsDisposed { get; private set; }
 
         public void Dispose() => IsDisposed = true;
+    }
+
+    [SwaggerSchemaFilter(typeof(AsyncDisposableServiceSchemaFilter))]
+    private class TypeWithAsyncDisposableServiceSchemaFilter;
+
+    private class AsyncDisposableServiceSchemaFilter(AsyncDisposableService service) : ISchemaFilter
+    {
+        public void Apply(IOpenApiSchema schema, SchemaFilterContext context)
+            => schema.Description = $"Disposed: {service.IsDisposed}";
+    }
+
+    private sealed class AsyncDisposableService : IAsyncDisposable
+    {
+        public bool IsDisposed { get; private set; }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Task.Yield();
+            IsDisposed = true;
+        }
     }
 
     private static AnnotationsSchemaFilter Subject()
