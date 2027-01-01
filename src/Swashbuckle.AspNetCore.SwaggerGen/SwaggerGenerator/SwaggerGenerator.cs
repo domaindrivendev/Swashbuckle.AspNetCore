@@ -139,6 +139,7 @@ public class SwaggerGenerator(
             throw new UnknownSwaggerDocument(documentName, _options.SwaggerDocs.Select((p) => p.Key));
         }
 
+        // Materialize the descriptions so they are not filtered again each time a document filter enumerates them
         var applicableApiDescriptions = _apiDescriptionsProvider.ApiDescriptionGroups.Items
             .SelectMany((p) => p.Items)
             .Where((p) =>
@@ -147,7 +148,8 @@ public class SwaggerGenerator(
                 return !(_options.IgnoreObsoleteActions && attributes.OfType<ObsoleteAttribute>().Any()) &&
                        !attributes.OfType<SwaggerIgnoreAttribute>().Any() &&
                        _options.DocInclusionPredicate(documentName, p);
-            });
+            })
+            .ToList();
 
         var schemaRepository = new SchemaRepository(documentName);
 
