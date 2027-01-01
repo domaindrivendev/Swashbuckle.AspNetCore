@@ -1,0 +1,11 @@
+allow-licenses:
+  - '0BSD'
+  - 'Apache-2.0'
+  - 'BSD-2-Clause'
+  - 'BSD-3-Clause'
+  - 'ISC'
+  - 'LicenseRef-scancode-generic-cla AND MIT'
+  - 'LicenseRef-scancode-ms-net-library-2018-11'
+  - 'MIT'
+  - 'Python-2.0'
+  - '(MPL-2.0 OR Apache-2.0)'
