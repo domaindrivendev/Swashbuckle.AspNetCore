@@ -21,7 +21,7 @@ public static class NewtonsoftServiceCollectionExtensions
     public static IServiceCollection AddSwaggerGenNewtonsoftSupport(this IServiceCollection services)
     {
         return services.Replace(
-            ServiceDescriptor.Transient<ISerializerDataContractResolver>((s) =>
+            ServiceDescriptor.Singleton<ISerializerDataContractResolver>((s) =>
             {
                 var serializerSettings = s.GetRequiredService<IOptions<MvcNewtonsoftJsonOptions>>().Value?.SerializerSettings
                     ?? new();

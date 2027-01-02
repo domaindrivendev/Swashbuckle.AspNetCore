@@ -1,4 +1,5 @@
-﻿using System.Reflection;
+﻿using System.Collections.Concurrent;
+using System.Reflection;
 using Microsoft.Extensions.Options;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -16,6 +17,7 @@ public class NewtonsoftDataContractResolver : ISerializerDataContractResolver
     private readonly JsonSerializerSettings _serializerSettings;
     private readonly IOptions<SchemaGeneratorOptions> _generatorOptions;
     private readonly IContractResolver _contractResolver;
+    private readonly ConcurrentDictionary<Type, DataContract> _dataContracts = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="NewtonsoftDataContractResolver"/> class.
@@ -45,6 +47,14 @@ public class NewtonsoftDataContractResolver : ISerializerDataContractResolver
 
     /// <inheritdoc/>
     public DataContract GetDataContractForType(Type type)
+    {
+        return _dataContracts.GetOrAdd(
+            type,
+            static (type, resolver) => resolver.CreateDataContractForType(type),
+            this);
+    }
+
+    private DataContract CreateDataContractForType(Type type)
     {
         var effectiveType = Nullable.GetUnderlyingType(type) ?? type;
         if (effectiveType.IsOneOf(typeof(object), typeof(JToken), typeof(JObject), typeof(JArray)))
