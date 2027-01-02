@@ -40,7 +40,7 @@ public class NewtonsoftDataContractResolver : ISerializerDataContractResolver
 
     internal NewtonsoftDataContractResolver(JsonSerializerSettings serializerSettings, IOptions<SchemaGeneratorOptions> generatorOptions)
     {
-        _serializerSettings = serializerSettings;
+        _serializerSettings = new JsonSerializerSettings(serializerSettings);
         _generatorOptions = generatorOptions;
         _contractResolver = serializerSettings.ContractResolver ?? new DefaultContractResolver();
     }

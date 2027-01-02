@@ -1,4 +1,6 @@
+using Microsoft.OpenApi;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Converters;
 using Newtonsoft.Json.Serialization;
 using Swashbuckle.AspNetCore.SwaggerGen;
 using Swashbuckle.AspNetCore.TestSupport;
@@ -42,6 +44,31 @@ public static class NewtonsoftDataContractResolverTests
         Assert.DoesNotContain(typeof(ComplexType), contractResolver.ResolvedTypes);
         Assert.Equal(first.Schemas.Keys, second.Schemas.Keys);
         Assert.Equal(first.Schemas[nameof(ComplexType)].Properties.Keys, second.Schemas[nameof(ComplexType)].Properties.Keys);
+    }
+
+    [Fact]
+    public static void GenerateSchema_IsConsistent_WhenSettingsAreChangedBetweenDocuments()
+    {
+        var settings = new JsonSerializerSettings();
+        var resolver = new NewtonsoftDataContractResolver(settings);
+
+        var first = GenerateEnumSchema(resolver);
+
+        settings.Converters.Add(new StringEnumConverter());
+
+        var second = GenerateEnumSchema(resolver);
+
+        Assert.Equal(JsonSchemaType.Integer, first.Type);
+        Assert.Equal(["2", "4", "8"], first.Enum.Select((p) => p.ToJsonString()));
+        Assert.Equal(first.Type, second.Type);
+        Assert.Equal(first.Enum.Select((p) => p.ToJsonString()), second.Enum.Select((p) => p.ToJsonString()));
+
+        static IOpenApiSchema GenerateEnumSchema(NewtonsoftDataContractResolver resolver)
+        {
+            var schemaRepository = new SchemaRepository();
+            new SchemaGenerator(new SchemaGeneratorOptions(), resolver).GenerateSchema(typeof(IntEnum), schemaRepository);
+            return schemaRepository.Schemas[nameof(IntEnum)];
+        }
     }
 
     private sealed class RecordingContractResolver : DefaultContractResolver
