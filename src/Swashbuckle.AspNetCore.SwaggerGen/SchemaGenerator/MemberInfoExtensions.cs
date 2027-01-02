@@ -10,8 +10,7 @@ public static class MemberInfoExtensions
         var attributes = memberInfo.GetCustomAttributes(true)
             .ToList();
 
-        var metadataTypeAttribute = memberInfo.DeclaringType.GetCustomAttributes(true)
-            .OfType<ModelMetadataTypeAttribute>()
+        var metadataTypeAttribute = memberInfo.DeclaringType.GetCustomAttributes<ModelMetadataTypeAttribute>(true)
             .FirstOrDefault();
 
         var metadataMemberInfo = metadataTypeAttribute?.MetadataType.GetMember(memberInfo.Name)

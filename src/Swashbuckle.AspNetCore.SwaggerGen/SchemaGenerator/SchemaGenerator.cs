@@ -45,8 +45,11 @@ public class SchemaGenerator(
         Type modelType,
         SchemaRepository schemaRepository,
         MemberInfo memberInfo,
-        DataProperty dataProperty = null)
+        DataProperty dataProperty = null,
+        IEnumerable<object> customAttributes = null)
     {
+        customAttributes ??= memberInfo.GetInlineAndMetadataAttributes();
+
         var dataContract = GetDataContractFor(modelType);
 
         var schema = _generatorOptions.UseOneOfForPolymorphism && IsBaseTypeWithKnownTypesDefined(dataContract, out var knownTypesDataContracts)
@@ -61,8 +64,6 @@ public class SchemaGenerator(
             }
             else
             {
-                var customAttributes = memberInfo.GetInlineAndMetadataAttributes();
-
                 var defaultValueAttribute = customAttributes.OfType<DefaultValueAttribute>().FirstOrDefault();
                 if (defaultValueAttribute != null)
                 {
@@ -79,8 +80,6 @@ public class SchemaGenerator(
 
         if (schema is OpenApiSchema concrete)
         {
-            var customAttributes = memberInfo.GetInlineAndMetadataAttributes();
-
             // Nullable, ReadOnly & WriteOnly are only relevant for Schema "properties" (i.e. where dataProperty is non-null)
             if (dataProperty != null)
             {
@@ -641,7 +640,7 @@ public class SchemaGenerator(
             var memberType = dataProperty.MemberType;
 
             schema.Properties[dataProperty.Name] = dataProperty.MemberInfo != null
-                ? GenerateSchemaForMember(memberType, schemaRepository, dataProperty.MemberInfo, dataProperty)
+                ? GenerateSchemaForMember(memberType, schemaRepository, dataProperty.MemberInfo, dataProperty, customAttributes)
                 : GenerateSchemaForType(memberType, schemaRepository);
 
             var markNonNullableTypeAsRequired =
