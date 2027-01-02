@@ -111,7 +111,7 @@ internal sealed class SwaggerMiddleware
         }
         catch (UnknownSwaggerDocument)
         {
-            httpContext.Response.StatusCode = 404;
+            httpContext.Response.StatusCode = StatusCodes.Status404NotFound;
         }
     }
 
@@ -225,7 +225,7 @@ internal sealed class SwaggerMiddleware
             var result = await pipe.Reader.ReadAsync();
             var content = result.Buffer;
 
-            response.StatusCode = 200;
+            response.StatusCode = StatusCodes.Status200OK;
             response.ContentType = contentType;
 
             if (isHeadRequest)
