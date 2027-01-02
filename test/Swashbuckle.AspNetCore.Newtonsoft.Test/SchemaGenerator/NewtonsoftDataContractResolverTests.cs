@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Microsoft.OpenApi;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
@@ -12,9 +13,8 @@ public static class NewtonsoftDataContractResolverTests
 {
     [Theory]
     [InlineData(typeof(int))]
-    [InlineData(typeof(IntEnum))]
     [InlineData(typeof(int[]))]
-    [InlineData(typeof(Dictionary<IntEnum, string>))]
+    [InlineData(typeof(Dictionary<string, int>))]
     [InlineData(typeof(ComplexType))]
     public static void GetDataContractForType_ReturnsSameContract_ForSameType(Type type)
     {
@@ -84,8 +84,8 @@ public static class NewtonsoftDataContractResolverTests
 
             Assert.Equal(JsonSchemaType.Integer, first.Type);
             Assert.Equal(["2", "4", "8"], first.Enum.Select((p) => p.ToJsonString()));
-            Assert.Equal(first.Type, second.Type);
-            Assert.Equal(first.Enum.Select((p) => p.ToJsonString()), second.Enum.Select((p) => p.ToJsonString()));
+            Assert.Equal(JsonSchemaType.String, second.Type);
+            Assert.Equal(["\"Value2\"", "\"Value4\"", "\"Value8\""], second.Enum.Select((p) => p.ToJsonString()));
         }
         finally
         {
@@ -113,11 +113,62 @@ public static class NewtonsoftDataContractResolverTests
         }
     }
 
+    [Fact]
+    public static void GetDataContractForType_IsConsistent_WhenDefaultSettingsAreChangedForEnumKeys()
+    {
+        var originalSettings = JsonConvert.DefaultSettings;
+
+        try
+        {
+            JsonConvert.DefaultSettings = () => new JsonSerializerSettings() { Converters = [new StringEnumConverter(new CamelCaseNamingStrategy())] };
+
+            var resolver = new NewtonsoftDataContractResolver(new JsonSerializerSettings());
+
+            Assert.Equal(["value2", "value4", "value8"], resolver.GetDataContractForType(typeof(Dictionary<IntEnum, string>)).DictionaryKeys);
+
+            JsonConvert.DefaultSettings = null;
+
+            Assert.Equal(["Value2", "Value4", "Value8"], resolver.GetDataContractForType(typeof(Dictionary<IntEnum, string>)).DictionaryKeys);
+        }
+        finally
+        {
+            JsonConvert.DefaultSettings = originalSettings;
+        }
+    }
+
+    [Theory]
+    [InlineData(PreserveReferencesHandling.All)]
+    [InlineData(PreserveReferencesHandling.Arrays)]
+    [InlineData(PreserveReferencesHandling.None)]
+    public static void GenerateSchema_IsRepeatable_ForArrayDefaultValues(PreserveReferencesHandling preserveReferencesHandling)
+    {
+        var settings = new JsonSerializerSettings() { PreserveReferencesHandling = preserveReferencesHandling };
+        var resolver = new NewtonsoftDataContractResolver(settings);
+
+        var expected = JsonConvert.SerializeObject(new[] { "a", "b" }, settings);
+
+        Assert.Equal(expected, GenerateDefaultValue(resolver));
+        Assert.Equal(expected, GenerateDefaultValue(resolver));
+
+        static string GenerateDefaultValue(NewtonsoftDataContractResolver resolver)
+        {
+            var schemaRepository = new SchemaRepository();
+            new SchemaGenerator(new SchemaGeneratorOptions(), resolver).GenerateSchema(typeof(TypeWithArrayDefaultValue), schemaRepository);
+            return schemaRepository.Schemas[nameof(TypeWithArrayDefaultValue)].Properties[nameof(TypeWithArrayDefaultValue.Values)].Default.ToJsonString();
+        }
+    }
+
     private static IOpenApiSchema GenerateEnumSchema(NewtonsoftDataContractResolver resolver)
     {
         var schemaRepository = new SchemaRepository();
         new SchemaGenerator(new SchemaGeneratorOptions(), resolver).GenerateSchema(typeof(IntEnum), schemaRepository);
         return schemaRepository.Schemas[nameof(IntEnum)];
+    }
+
+    private sealed class TypeWithArrayDefaultValue
+    {
+        [DefaultValue(new[] { "a", "b" })]
+        public string[] Values { get; set; }
     }
 
     private sealed class RecordingContractResolver : DefaultContractResolver

@@ -1,5 +1,4 @@
 ﻿using System.Collections.Concurrent;
-using System.Globalization;
 using System.Reflection;
 using Microsoft.Extensions.Options;
 using Newtonsoft.Json;
@@ -16,7 +15,6 @@ namespace Swashbuckle.AspNetCore.Newtonsoft;
 public class NewtonsoftDataContractResolver : ISerializerDataContractResolver
 {
     private readonly JsonSerializerSettings _serializerSettings;
-    private readonly JsonSerializer _serializer;
     private readonly IOptions<SchemaGeneratorOptions> _generatorOptions;
     private readonly IContractResolver _contractResolver;
     private readonly ConcurrentDictionary<Type, DataContract> _dataContracts = new();
@@ -43,7 +41,6 @@ public class NewtonsoftDataContractResolver : ISerializerDataContractResolver
     internal NewtonsoftDataContractResolver(JsonSerializerSettings serializerSettings, IOptions<SchemaGeneratorOptions> generatorOptions)
     {
         _serializerSettings = new JsonSerializerSettings(serializerSettings);
-        _serializer = JsonSerializer.CreateDefault(_serializerSettings);
         _generatorOptions = generatorOptions;
         _contractResolver = serializerSettings.ContractResolver ?? new DefaultContractResolver();
     }
@@ -51,10 +48,16 @@ public class NewtonsoftDataContractResolver : ISerializerDataContractResolver
     /// <inheritdoc/>
     public DataContract GetDataContractForType(Type type)
     {
-        return _dataContracts.GetOrAdd(
-            type,
-            static (type, resolver) => resolver.CreateDataContractForType(type),
-            this);
+        if (_dataContracts.TryGetValue(type, out var dataContract))
+        {
+            return dataContract;
+        }
+
+        dataContract = CreateDataContractForType(type);
+
+        var dependsOnDefaultSettings = dataContract.UnderlyingType.IsEnum || dataContract.DictionaryKeys != null;
+
+        return dependsOnDefaultSettings ? dataContract : _dataContracts.GetOrAdd(type, dataContract);
     }
 
     private DataContract CreateDataContractForType(Type type)
@@ -177,14 +180,7 @@ public class NewtonsoftDataContractResolver : ISerializerDataContractResolver
     }
 
     private string JsonConverterFunc(object value)
-    {
-        using var writer = new StringWriter(CultureInfo.InvariantCulture);
-        using var jsonWriter = new JsonTextWriter(writer);
-
-        _serializer.Serialize(jsonWriter, value);
-
-        return writer.ToString();
-    }
+        => JsonConvert.SerializeObject(value, _serializerSettings);
 
     private List<DataProperty> GetDataPropertiesFor(JsonObjectContract jsonObjectContract, out Type extensionDataType)
     {
