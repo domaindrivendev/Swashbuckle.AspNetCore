@@ -101,6 +101,50 @@ public static class SchemaRepositoryTests
         Assert.Contains(newSchemaId2, repository.Schemas);
     }
 
+    [Fact]
+    public static void RegisterType_SchemaIdInUse_Throws()
+    {
+        var repository = new SchemaRepository();
+        repository.RegisterType(typeof(string), "first");
+        repository.RegisterType(typeof(int), "second");
+
+        var exception = Assert.Throws<InvalidOperationException>(() => repository.RegisterType(typeof(Guid), "second"));
+
+        Assert.Equal(
+            "Can't use schemaId \"$second\" for type \"$System.Guid\". The same schemaId is already used for type \"$System.Int32\"",
+            exception.Message);
+
+        Assert.False(repository.TryLookupByType(typeof(Guid), out _));
+    }
+
+    [Fact]
+    public static void RegisterType_TypeAlreadyRegistered_DoesNotReserveSchemaId()
+    {
+        var repository = new SchemaRepository();
+        repository.RegisterType(typeof(string), "first");
+
+        Assert.Throws<ArgumentException>(() => repository.RegisterType(typeof(string), "second"));
+
+        repository.RegisterType(typeof(int), "second");
+
+        Assert.True(repository.TryLookupByType(typeof(int), out var reference));
+        Assert.Equal("second", reference.Reference.Id);
+    }
+
+    [Fact]
+    public static void ReplaceSchemaId_AllowsOriginalSchemaIdToBeReused()
+    {
+        var repository = new SchemaRepository();
+        (string oldSchemaId, _) = GenerateSchemaForType(typeof(Example), repository);
+
+        Assert.True(repository.ReplaceSchemaId(typeof(Example), "alternateId"));
+
+        repository.RegisterType(typeof(int), oldSchemaId);
+
+        Assert.True(repository.TryLookupByType(typeof(int), out var reference));
+        Assert.Equal(oldSchemaId, reference.Reference.Id);
+    }
+
     private static (string, IOpenApiSchema) GenerateSchemaForType(Type type, SchemaRepository repository)
     {
         var generator = new SchemaGenerator(new(), new JsonSerializerDataContractResolver(new()));

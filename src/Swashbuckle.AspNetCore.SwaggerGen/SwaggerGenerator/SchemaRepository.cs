@@ -5,6 +5,7 @@ namespace Swashbuckle.AspNetCore.SwaggerGen;
 public class SchemaRepository(string documentName = null)
 {
     private readonly Dictionary<Type, string> _reservedIds = [];
+    private readonly Dictionary<string, Type> _reservedTypes = [];
 
     public string DocumentName { get; } = documentName;
 
@@ -14,16 +15,15 @@ public class SchemaRepository(string documentName = null)
 
     public void RegisterType(Type type, string schemaId)
     {
-        if (_reservedIds.ContainsValue(schemaId))
+        if (_reservedTypes.TryGetValue(schemaId, out var conflictingType))
         {
-            var conflictingType = _reservedIds.First(entry => entry.Value == schemaId).Key;
-
             throw new InvalidOperationException(
                 $"Can't use schemaId \"${schemaId}\" for type \"${type}\". " +
                 $"The same schemaId is already used for type \"${conflictingType}\"");
         }
 
         _reservedIds.Add(type, schemaId);
+        _reservedTypes.Add(schemaId, type);
     }
 
     public bool TryLookupByType(Type type, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out OpenApiSchemaReference referenceSchema)
@@ -67,6 +67,7 @@ public class SchemaRepository(string documentName = null)
             {
                 Schemas.Remove(oldSchemaId);
                 _reservedIds.Remove(schemaType);
+                _reservedTypes.Remove(oldSchemaId);
                 return true;
             }
         }
