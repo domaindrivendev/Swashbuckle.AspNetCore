@@ -168,6 +168,40 @@ public class AnnotationsOperationFilterTests
         Assert.Equal(["foobar"], [.. operation.Tags.Select(t => t.Reference.Id)]);
     }
 
+    [Fact]
+    public void Apply_AppliesAttributesOnce_IfAlsoPresentInEndpointMetadata()
+    {
+        var methodInfo = typeof(FakeControllerWithSwaggerAnnotations)
+            .GetMethod(nameof(FakeControllerWithSwaggerAnnotations.ActionWithSwaggerResponseAttributes));
+
+        var apiDescription = new ApiDescription()
+        {
+            ActionDescriptor = new ActionDescriptor()
+            {
+                EndpointMetadata =
+                [
+                    .. methodInfo.DeclaringType.GetCustomAttributes(true),
+                    .. methodInfo.GetCustomAttributes(true),
+                    new SwaggerResponseAttribute(404, "Description for 404 response"),
+                ]
+            }
+        };
+
+        var operation = new OpenApiOperation();
+        var filterContext = new OperationFilterContext(
+            apiDescription: apiDescription,
+            schemaRegistry: null,
+            schemaRepository: null,
+            document: null,
+            methodInfo: methodInfo);
+
+        Subject().Apply(operation, filterContext);
+
+        Assert.Equal(["X-property1"], operation.Extensions.Keys);
+        Assert.Equal(["500", "204", "400", "404"], operation.Responses.Keys);
+        Assert.Equal("Description for 404 response", operation.Responses["404"].Description);
+    }
+
     private static AnnotationsOperationFilter Subject()
     {
         return new();

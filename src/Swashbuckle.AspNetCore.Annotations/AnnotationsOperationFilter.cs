@@ -26,13 +26,13 @@ public class AnnotationsOperationFilter : IOperationFilter
         // Hence, why they're at the end of the list (i.e. last one wins).
         // Distinct() is applied due to an ASP.NET Core issue: https://github.com/dotnet/aspnetcore/issues/34199.
         var allAttributes = controllerAttributes
-            .Union(actionAttributes)
-            .Union(metadataAttributes)
-            .Distinct();
+            .Concat(actionAttributes)
+            .Concat(metadataAttributes)
+            .Where((attribute) => attribute is SwaggerOperationFilterAttribute or SwaggerResponseAttribute)
+            .Distinct()
+            .ToList();
 
-        var actionAndEndpointAttributes = actionAttributes
-            .Union(metadataAttributes)
-            .Distinct();
+        var actionAndEndpointAttributes = actionAttributes.Concat(metadataAttributes);
 
         ApplySwaggerOperationAttribute(operation, actionAndEndpointAttributes);
         ApplySwaggerOperationFilterAttributes(operation, context, allAttributes);
