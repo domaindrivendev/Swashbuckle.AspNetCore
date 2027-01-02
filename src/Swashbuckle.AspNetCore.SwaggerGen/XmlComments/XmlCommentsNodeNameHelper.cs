@@ -1,11 +1,23 @@
 ﻿using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Swashbuckle.AspNetCore.SwaggerGen;
 
 public class XmlCommentsNodeNameHelper
 {
+    private static readonly ConditionalWeakTable<MemberInfo, string> MemberNames = [];
+
     public static string GetMemberNameForMethod(MethodInfo method)
+        => MemberNames.GetValue(method, static (member) => CreateMemberNameForMethod((MethodInfo)member));
+
+    public static string GetMemberNameForType(Type type)
+        => MemberNames.GetValue(type, static (member) => CreateMemberNameForType((Type)member));
+
+    public static string GetMemberNameForFieldOrProperty(MemberInfo fieldOrPropertyInfo)
+        => MemberNames.GetValue(fieldOrPropertyInfo, CreateMemberNameForFieldOrProperty);
+
+    private static string CreateMemberNameForMethod(MethodInfo method)
     {
         var builder = new StringBuilder("M:");
 
@@ -27,7 +39,7 @@ public class XmlCommentsNodeNameHelper
         return builder.ToString();
     }
 
-    public static string GetMemberNameForType(Type type)
+    private static string CreateMemberNameForType(Type type)
     {
         var builder = new StringBuilder("T:");
         builder.Append(QualifiedNameFor(type));
@@ -35,7 +47,7 @@ public class XmlCommentsNodeNameHelper
         return builder.ToString();
     }
 
-    public static string GetMemberNameForFieldOrProperty(MemberInfo fieldOrPropertyInfo)
+    private static string CreateMemberNameForFieldOrProperty(MemberInfo fieldOrPropertyInfo)
     {
         var builder = new StringBuilder(((fieldOrPropertyInfo.MemberType & MemberTypes.Field) != 0) ? "F:" : "P:");
         builder.Append(QualifiedNameFor(fieldOrPropertyInfo.DeclaringType));

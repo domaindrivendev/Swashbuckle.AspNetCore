@@ -9,6 +9,26 @@ public class XmlCommentsNodeNameHelperTests
         _output = output;
     }
 
+    [Fact]
+    public void GetMemberName_ReturnsSameString_ForSameMember()
+    {
+        var type = typeof(XmlAnnotatedType);
+        var method = type.GetMethod(nameof(XmlAnnotatedType.AcceptsNothing));
+        var property = type.GetProperty(nameof(XmlAnnotatedType.StringProperty));
+
+        Assert.Same(
+            XmlCommentsNodeNameHelper.GetMemberNameForType(type),
+            XmlCommentsNodeNameHelper.GetMemberNameForType(type));
+
+        Assert.Same(
+            XmlCommentsNodeNameHelper.GetMemberNameForMethod(method),
+            XmlCommentsNodeNameHelper.GetMemberNameForMethod(method));
+
+        Assert.Same(
+            XmlCommentsNodeNameHelper.GetMemberNameForFieldOrProperty(property),
+            XmlCommentsNodeNameHelper.GetMemberNameForFieldOrProperty(property));
+    }
+
     [Theory]
     [InlineData(typeof(XmlAnnotatedType), "AcceptsNothing",
         "M:Swashbuckle.AspNetCore.SwaggerGen.Test.XmlAnnotatedType.AcceptsNothing")]
