@@ -1,4 +1,6 @@
-﻿using System.Globalization;
+﻿using System.Buffers;
+using System.Globalization;
+using System.IO.Pipelines;
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -12,6 +14,7 @@ namespace Swashbuckle.AspNetCore.Swagger;
 internal sealed class SwaggerMiddleware
 {
     private static readonly Encoding UTF8WithoutBom = new UTF8Encoding(false);
+    private static readonly PipeOptions BufferOptions = new(pauseWriterThreshold: 0, minimumSegmentSize: 16 * 1024, useSynchronizationContext: false);
     private static readonly HashSet<string> AllowedHttpMethods = new(StringComparer.OrdinalIgnoreCase) { HttpMethods.Get, HttpMethods.Head };
 
     private static readonly HashSet<string> DefaultAllowedExtensions = new(StringComparer.OrdinalIgnoreCase) { "json", "yaml", "yml" };
@@ -187,57 +190,65 @@ internal sealed class SwaggerMiddleware
         return false;
     }
 
-    private async Task RespondWithSwaggerJson(HttpResponse response, OpenApiDocument swagger, bool isHeadRequest)
+    private Task RespondWithSwaggerJson(HttpResponse response, OpenApiDocument swagger, bool isHeadRequest)
+        => RespondWithDocument(
+            response,
+            swagger,
+            "application/json;charset=utf-8",
+            static (textWriter) => new OpenApiJsonWriter(textWriter),
+            isHeadRequest);
+
+    private Task RespondWithSwaggerYaml(HttpResponse response, OpenApiDocument swagger, bool isHeadRequest)
+        => RespondWithDocument(
+            response,
+            swagger,
+            "text/yaml;charset=utf-8",
+            static (textWriter) => new OpenApiYamlWriter(textWriter),
+            isHeadRequest);
+
+    private async Task RespondWithDocument(
+        HttpResponse response,
+        OpenApiDocument swagger,
+        string contentType,
+        Func<TextWriter, IOpenApiWriter> writerFactory,
+        bool isHeadRequest)
     {
-        string json;
+        var pipe = new Pipe(BufferOptions);
 
-        using (var textWriter = new StringWriter(CultureInfo.InvariantCulture))
+        try
         {
-            var openApiWriter = new OpenApiJsonWriter(textWriter);
+            using (var textWriter = new InvariantStreamWriter(pipe.Writer.AsStream()))
+            {
+                SerializeDocument(swagger, writerFactory(textWriter));
+            }
 
-            SerializeDocument(swagger, openApiWriter);
+            var result = await pipe.Reader.ReadAsync();
+            var content = result.Buffer;
 
-            json = textWriter.ToString();
+            response.StatusCode = 200;
+            response.ContentType = contentType;
+
+            if (isHeadRequest)
+            {
+                // HEAD response must have an empty body, but have correct Content-Length header
+                response.ContentLength = content.Length;
+            }
+            else
+            {
+                await response.StartAsync();
+
+                foreach (var segment in content)
+                {
+                    response.BodyWriter.Write(segment.Span);
+                }
+
+                await response.BodyWriter.FlushAsync();
+            }
         }
-
-        response.StatusCode = 200;
-        response.ContentType = "application/json;charset=utf-8";
-
-        if (isHeadRequest)
+        finally
         {
-            // HEAD response must have an empty body, but have correct Content-Length header
-            response.ContentLength = UTF8WithoutBom.GetByteCount(json);
-        }
-        else
-        {
-            await response.WriteAsync(json, UTF8WithoutBom);
-        }
-    }
-
-    private async Task RespondWithSwaggerYaml(HttpResponse response, OpenApiDocument swagger, bool isHeadRequest)
-    {
-        string yaml;
-
-        using (var textWriter = new StringWriter(CultureInfo.InvariantCulture))
-        {
-            var openApiWriter = new OpenApiYamlWriter(textWriter);
-
-            SerializeDocument(swagger, openApiWriter);
-
-            yaml = textWriter.ToString();
-        }
-
-        response.StatusCode = 200;
-        response.ContentType = "text/yaml;charset=utf-8";
-
-        if (isHeadRequest)
-        {
-            // HEAD response must have an empty body, but have correct Content-Length header
-            response.ContentLength = UTF8WithoutBom.GetByteCount(yaml);
-        }
-        else
-        {
-            await response.WriteAsync(yaml, UTF8WithoutBom);
+            await pipe.Writer.CompleteAsync();
+            await pipe.Reader.CompleteAsync();
         }
     }
 
@@ -253,5 +264,10 @@ internal sealed class SwaggerMiddleware
         {
             document.SerializeAs(_options.OpenApiVersion, writer);
         }
+    }
+
+    private sealed class InvariantStreamWriter(Stream stream) : StreamWriter(stream, UTF8WithoutBom)
+    {
+        public override IFormatProvider FormatProvider => CultureInfo.InvariantCulture;
     }
 }
