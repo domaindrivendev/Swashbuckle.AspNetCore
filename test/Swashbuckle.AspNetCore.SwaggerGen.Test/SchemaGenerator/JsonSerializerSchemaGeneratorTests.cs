@@ -2257,6 +2257,77 @@ public class JsonSerializerSchemaGeneratorTests
         Assert.Equal(resolvedTypes.Distinct(), resolvedTypes);
     }
 
+    [Fact]
+    public void GenerateSchema_CreatesAttributesOncePerProperty()
+    {
+        var innerResolver = new JsonSerializerDataContractResolver(new JsonSerializerOptions());
+        var resolver = Substitute.For<ISerializerDataContractResolver>();
+        resolver
+            .GetDataContractForType(Arg.Any<Type>())
+            .Returns((call) => innerResolver.GetDataContractForType(call.Arg<Type>()));
+
+        var subject = new SchemaGenerator(new SchemaGeneratorOptions(), resolver);
+        var schemaRepository = new SchemaRepository();
+
+        CountingAttribute.Created.Clear();
+
+        subject.GenerateSchema(typeof(TypeWithCountingAttributes), schemaRepository);
+
+        Assert.Equal(["First", "Second"], schemaRepository.Schemas[nameof(TypeWithCountingAttributes)].Properties.Keys);
+        Assert.Equal(["First", "Second"], CountingAttribute.Created);
+    }
+
+    [Fact]
+    public void GenerateSchema_UsesMostDerivedModelMetadataType()
+    {
+        var schemaRepository = new SchemaRepository();
+
+        Subject().GenerateSchema(typeof(DerivedTypeWithMetadata), schemaRepository);
+
+        Assert.Equal(20, schemaRepository.Schemas[nameof(DerivedTypeWithMetadata)].Properties["Value"].MaxLength);
+    }
+
+    [AttributeUsage(AttributeTargets.Class | AttributeTargets.Property)]
+    private sealed class CountingAttribute : Attribute
+    {
+        public CountingAttribute(string name) => Created.Add(name);
+
+        public static List<string> Created { get; } = [];
+    }
+
+    [Counting("Type")]
+    private sealed class TypeWithCountingAttributes
+    {
+        [Counting("First")]
+        public string First { get; set; }
+
+        [Counting("Second")]
+        public int Second { get; set; }
+    }
+
+    [ModelMetadataType(typeof(BaseMetadata))]
+    private class BaseTypeWithMetadata
+    {
+    }
+
+    [ModelMetadataType<DerivedMetadata>]
+    private sealed class DerivedTypeWithMetadata : BaseTypeWithMetadata
+    {
+        public string Value { get; set; }
+    }
+
+    private sealed class BaseMetadata
+    {
+        [MaxLength(10)]
+        public string Value { get; set; }
+    }
+
+    private sealed class DerivedMetadata
+    {
+        [MaxLength(20)]
+        public string Value { get; set; }
+    }
+
     private static SchemaGenerator Subject(
         Action<SchemaGeneratorOptions> configureGenerator = null,
         Action<JsonSerializerOptions> configureSerializer = null)

@@ -576,8 +576,7 @@ public class SwaggerGenerator(
             .Where(apiParam =>
             {
                 return !apiParam.IsFromBody() && !apiParam.IsFromForm()
-                    && !apiParam.CustomAttributes().OfType<BindNeverAttribute>().Any()
-                    && !apiParam.CustomAttributes().OfType<SwaggerIgnoreAttribute>().Any()
+                    && !apiParam.CustomAttributes().Any((attribute) => attribute is BindNeverAttribute or SwaggerIgnoreAttribute)
                     && (apiParam.ModelMetadata == null || apiParam.ModelMetadata.IsBindingAllowed)
                     && !apiParam.IsIllegalHeaderParameter();
             });
@@ -1174,9 +1173,9 @@ public class SwaggerGenerator(
     private static bool IsFromFormAttributeUsedWithIFormFile(ApiParameterDescription apiParameter)
     {
         var parameterInfo = apiParameter.ParameterInfo();
-        var fromFormAttribute = parameterInfo?.GetCustomAttribute<FromFormAttribute>();
 
-        return fromFormAttribute != null && parameterInfo?.ParameterType == typeof(IFormFile);
+        return parameterInfo?.ParameterType == typeof(IFormFile) &&
+               parameterInfo.GetCustomAttribute<FromFormAttribute>() != null;
     }
 
     private static readonly Dictionary<string, HttpMethod> OperationTypeMap = new(StringComparer.OrdinalIgnoreCase)
