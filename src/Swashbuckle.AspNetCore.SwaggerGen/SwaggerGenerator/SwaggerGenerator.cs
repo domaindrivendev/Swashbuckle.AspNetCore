@@ -1065,7 +1065,7 @@ public class SwaggerGenerator(
         // numeric status codes is not stable across runtimes, so sort it to the end while
         // preserving the relative order of the numeric status codes.
         var supportedResponseTypes = apiDescription.SupportedResponseTypes
-            .DefaultIfEmpty(new ApiResponseType { StatusCode = 200 })
+            .DefaultIfEmpty(new ApiResponseType { StatusCode = StatusCodes.Status200OK })
             .OrderBy((responseType) => responseType.IsDefaultResponse() ? 1 : 0);
 
         // If there's content types explicitly specified via ProducesAttribute, they apply to every response with a model type
