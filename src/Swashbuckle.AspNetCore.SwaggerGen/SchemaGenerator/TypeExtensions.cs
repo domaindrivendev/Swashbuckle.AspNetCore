@@ -4,7 +4,7 @@ public static class TypeExtensions
 {
     public static bool IsOneOf(this Type type, params Type[] possibleTypes)
     {
-        return possibleTypes.Any(possibleType => possibleType == type);
+        return Array.IndexOf(possibleTypes, type) >= 0;
     }
 
     public static bool IsAssignableTo(this Type type, Type baseType)
@@ -14,17 +14,45 @@ public static class TypeExtensions
 
     public static bool IsAssignableToOneOf(this Type type, params Type[] possibleBaseTypes)
     {
-        return possibleBaseTypes.Any(possibleBaseType => possibleBaseType.IsAssignableFrom(type));
+        foreach (var possibleBaseType in possibleBaseTypes)
+        {
+            if (possibleBaseType.IsAssignableFrom(type))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static bool IsConstructedFrom(this Type type, Type genericType, out Type constructedType)
     {
-        constructedType = new[] { type }
-            .Union(type.GetInheritanceChain())
-            .Union(type.GetInterfaces())
-            .FirstOrDefault(i => i.IsConstructedGenericType && i.GetGenericTypeDefinition() == genericType);
+        for (var candidate = type; candidate != null; candidate = candidate.BaseType)
+        {
+            if (IsConstructedFromDefinition(candidate, genericType))
+            {
+                constructedType = candidate;
+                return true;
+            }
+        }
 
-        return (constructedType != null);
+        if (genericType.IsInterface)
+        {
+            foreach (var candidate in type.GetInterfaces())
+            {
+                if (IsConstructedFromDefinition(candidate, genericType))
+                {
+                    constructedType = candidate;
+                    return true;
+                }
+            }
+        }
+
+        constructedType = null;
+        return false;
+
+        static bool IsConstructedFromDefinition(Type candidate, Type genericType)
+            => candidate.IsConstructedGenericType && candidate.GetGenericTypeDefinition() == genericType;
     }
 
     public static bool IsReferenceOrNullableType(this Type type)
