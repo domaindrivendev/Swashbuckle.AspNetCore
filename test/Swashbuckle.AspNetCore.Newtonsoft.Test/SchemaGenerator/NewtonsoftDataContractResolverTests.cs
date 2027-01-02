@@ -7,6 +7,7 @@ using Swashbuckle.AspNetCore.TestSupport;
 
 namespace Swashbuckle.AspNetCore.Newtonsoft.Test;
 
+[Collection(nameof(JsonDefaultSettingsCollection))]
 public static class NewtonsoftDataContractResolverTests
 {
     [Theory]
@@ -62,13 +63,61 @@ public static class NewtonsoftDataContractResolverTests
         Assert.Equal(["2", "4", "8"], first.Enum.Select((p) => p.ToJsonString()));
         Assert.Equal(first.Type, second.Type);
         Assert.Equal(first.Enum.Select((p) => p.ToJsonString()), second.Enum.Select((p) => p.ToJsonString()));
+    }
 
-        static IOpenApiSchema GenerateEnumSchema(NewtonsoftDataContractResolver resolver)
+    [Fact]
+    public static void GenerateSchema_IsConsistent_WhenDefaultSettingsAreChangedBetweenDocuments()
+    {
+        var originalSettings = JsonConvert.DefaultSettings;
+
+        try
         {
-            var schemaRepository = new SchemaRepository();
-            new SchemaGenerator(new SchemaGeneratorOptions(), resolver).GenerateSchema(typeof(IntEnum), schemaRepository);
-            return schemaRepository.Schemas[nameof(IntEnum)];
+            JsonConvert.DefaultSettings = null;
+
+            var resolver = new NewtonsoftDataContractResolver(new JsonSerializerSettings());
+
+            var first = GenerateEnumSchema(resolver);
+
+            JsonConvert.DefaultSettings = () => new JsonSerializerSettings() { Converters = [new StringEnumConverter()] };
+
+            var second = GenerateEnumSchema(resolver);
+
+            Assert.Equal(JsonSchemaType.Integer, first.Type);
+            Assert.Equal(["2", "4", "8"], first.Enum.Select((p) => p.ToJsonString()));
+            Assert.Equal(first.Type, second.Type);
+            Assert.Equal(first.Enum.Select((p) => p.ToJsonString()), second.Enum.Select((p) => p.ToJsonString()));
         }
+        finally
+        {
+            JsonConvert.DefaultSettings = originalSettings;
+        }
+    }
+
+    [Fact]
+    public static void GenerateSchema_UsesDefaultSettings()
+    {
+        var originalSettings = JsonConvert.DefaultSettings;
+
+        try
+        {
+            JsonConvert.DefaultSettings = () => new JsonSerializerSettings() { Converters = [new StringEnumConverter()] };
+
+            var schema = GenerateEnumSchema(new NewtonsoftDataContractResolver(new JsonSerializerSettings()));
+
+            Assert.Equal(JsonSchemaType.String, schema.Type);
+            Assert.Equal(["\"Value2\"", "\"Value4\"", "\"Value8\""], schema.Enum.Select((p) => p.ToJsonString()));
+        }
+        finally
+        {
+            JsonConvert.DefaultSettings = originalSettings;
+        }
+    }
+
+    private static IOpenApiSchema GenerateEnumSchema(NewtonsoftDataContractResolver resolver)
+    {
+        var schemaRepository = new SchemaRepository();
+        new SchemaGenerator(new SchemaGeneratorOptions(), resolver).GenerateSchema(typeof(IntEnum), schemaRepository);
+        return schemaRepository.Schemas[nameof(IntEnum)];
     }
 
     private sealed class RecordingContractResolver : DefaultContractResolver
