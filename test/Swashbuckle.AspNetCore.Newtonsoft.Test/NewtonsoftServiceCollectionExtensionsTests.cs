@@ -26,6 +26,24 @@ public static class NewtonsoftServiceCollectionExtensionsTests
         await provider.DisposeAsync();
     }
 
+    [Fact]
+    public static async Task AddSwaggerGenNewtonsoftSupport_ReusesDataContractResolver_BetweenScopes()
+    {
+        var services = new ServiceCollection();
+        services.AddOptions();
+        services.AddSwaggerGen();
+        services.AddSwaggerGenNewtonsoftSupport();
+
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions() { ValidateScopes = true });
+        await using var first = provider.CreateAsyncScope();
+        await using var second = provider.CreateAsyncScope();
+
+        var resolver = first.ServiceProvider.GetRequiredService<ISerializerDataContractResolver>();
+
+        Assert.IsType<NewtonsoftDataContractResolver>(resolver);
+        Assert.Same(resolver, second.ServiceProvider.GetRequiredService<ISerializerDataContractResolver>());
+    }
+
     private sealed class DataContractResolverSchemaFilter(ISerializerDataContractResolver resolver) : ISchemaFilter
     {
         public void Apply(IOpenApiSchema schema, SchemaFilterContext context) => _ = resolver;

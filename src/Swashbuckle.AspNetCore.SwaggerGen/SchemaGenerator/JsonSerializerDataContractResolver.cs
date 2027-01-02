@@ -1,4 +1,5 @@
 ﻿using System.Collections;
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -11,6 +12,7 @@ public class JsonSerializerDataContractResolver : ISerializerDataContractResolve
 {
     private readonly JsonSerializerOptions _serializerOptions;
     private readonly IOptions<SchemaGeneratorOptions> _generatorOptions;
+    private readonly ConcurrentDictionary<Type, DataContract> _dataContracts = new();
 #if NET11_0_OR_GREATER
     private JsonSerializerOptions _reflectionOptions;
 #endif
@@ -32,6 +34,14 @@ public class JsonSerializerDataContractResolver : ISerializerDataContractResolve
     }
 
     public DataContract GetDataContractForType(Type type)
+    {
+        return _dataContracts.GetOrAdd(
+            type,
+            static (type, resolver) => resolver.CreateDataContractForType(type),
+            this);
+    }
+
+    private DataContract CreateDataContractForType(Type type)
     {
         var effectiveType = Nullable.GetUnderlyingType(type) ?? type;
         if (effectiveType.IsOneOf(typeof(object), typeof(JsonDocument), typeof(JsonElement)))
